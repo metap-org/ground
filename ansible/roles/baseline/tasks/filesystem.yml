@@ -2,6 +2,8 @@
 # Image cloud chỉ có một phân vùng gốc nên ở đây chỉ làm được /tmp và /dev/shm.
 # /var, /var/log, /var/log/audit tách riêng là việc của máy thật hoặc đĩa phụ (role disks).
 - name: /tmp là tmpfs nodev,nosuid,noexec
+  # Module giải nén vào /tmp, nên mount đè lên /tmp là mất chính nó.
+  environment: { TMPDIR: /var/tmp }
   ansible.posix.mount:
     path: /tmp
     src: tmpfs

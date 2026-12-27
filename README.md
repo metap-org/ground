@@ -66,7 +66,9 @@ Cài thật qua SSH vào container Ubuntu 24.04 có systemd, mỗi app một má
 | Registry | Mirror đủ bốn kho, máy khác cài PostgreSQL và Valkey từ đó |
 | `push.yml` | Máy không có nguồn apt nào nhận bản vá từ registry |
 
-**Chưa thử trên máy thật:** `--harden`, chia đĩa, bastion, RKE2 (trong container, pod không khởi động được), cụm nhiều máy của `example/`, phục hồi bản sao lưu. Các phần này mới qua kiểm tra cú pháp, template và `nft -c`.
+Bộ role nền chạy trên một máy ảo Ubuntu 24.04 (QEMU, kernel thật): `--harden`, một đĩa phụ, `os_tuning`, hồ sơ dữ liệu, bastion, vận hành và bí mật, tường lửa. Sau khi cài: SSH vẫn vào được bằng khoá, không nhận mật khẩu và root; đĩa đã gắn, WireGuard và tường lửa đã bật. AIDE mới cài gói, chưa chạy lần kiểm nào.
+
+**Chưa thử:** RKE2 (trong container, pod không khởi động được), kết nối qua bastion từ máy ngoài, chia một đĩa thành nhiều phần, cụm nhiều máy của `example/`, phục hồi bản sao lưu. Các phần này mới qua kiểm tra cú pháp, template và `nft -c`.
 
 ## Sửa repo này
 

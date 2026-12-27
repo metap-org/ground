@@ -1,0 +1,9 @@
+---
+# Mặc định khi cài một ứng dụng đứng riêng (bin/ground). Không cần inventory hay vùng mạng.
+app_listen_ip: "{{ ansible_facts.default_ipv4.address | default('127.0.0.1') }}"
+app_secret_dir: "{{ lookup('env', 'HOME') }}/.ground/secrets"   # mật khẩu tự sinh, lưu ở máy điều khiển, dùng lại các lần sau
+app_harden: false        # true: áp thêm chuẩn nền hardening (roles/baseline) trước khi cài
+app_allow_from: []       # CIDR được tới ứng dụng; có giá trị thì bật firewall máy chủ (cần thêm app_ssh_from)
+app_ssh_from: []
+# Chuẩn nền chỉ cho nhóm vận hành SSH vào, nên tài khoản đang dùng để cài được thêm vào nhóm đó.
+ssh_keep_user: "{{ ansible_facts.env.SUDO_USER | default('root') if ansible_connection | default('ssh') == 'ssh' else '' }}"

@@ -1,0 +1,9 @@
+---
+# [{name: data, mount: /srv/ground/data, size: 40GiB, device: /dev/disk/by-id/...}]. Không khai device thì tìm theo serial incus_<name>.
+# Tên data, wal, audit được gắn thêm noexec.
+ground_disks: []
+disk_fstype: xfs
+disk_mount_opts: "noatime,nodev,nosuid"
+# LUKS, mặc định tắt: khoá để cùng đĩa với dữ liệu thì không có tác dụng bảo vệ.
+# Khoá phải đến từ OpenBao hoặc TPM. CHƯA làm: bật lên chỉ cài cryptsetup, đĩa sẽ không được tạo và gắn.
+luks_enabled: false

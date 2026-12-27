@@ -1,0 +1,8 @@
+# Vùng mạng, dùng chung mọi profile.
+zones:
+  net:  { cidr: 10.20.0.0/24,  outside: true }   # nơi khách tới; không được mở đường ra lúc cài
+  app:  { cidr: 10.20.10.0/24 }
+  data: { cidr: 10.20.20.0/24 }
+  ops:  { cidr: 10.20.30.0/24 }
+# Mạng ra Internet của router. Card mạng của router ở đây phải có tên "uplink".
+uplink: { cidr: 10.20.254.0/24 }

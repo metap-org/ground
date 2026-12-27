@@ -1,0 +1,3 @@
+---
+egress_allowed_src: [10.20.10.0/24, 10.20.30.0/24]
+apt_proxy: ""   # nơi giữ mirror thì tự kéo từ ngoài

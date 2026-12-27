@@ -1,0 +1,46 @@
+---
+# Một sản phẩm tự viết tệp này: vai trò nào của mình dùng role nào.
+- name: Mọi máy
+  hosts: all
+  roles:
+    - baseline
+    - { role: hostfw, tags: [hostfw] }
+    - { role: disks, tags: [disks] }
+    - { role: os_tuning, tags: [tuning] }
+
+- name: Kho dữ liệu
+  hosts: role_postgres:role_rabbitmq:role_valkey:role_clickhouse
+  roles:
+    - profile_data
+
+- name: Proxy ra và mirror
+  hosts: role_registry
+  roles:
+    - svc_perimeter
+    - svc_registry
+    - profile_bastion
+
+- name: PostgreSQL
+  hosts: role_postgres
+  roles: [svc_postgres]
+
+- name: RabbitMQ
+  hosts: role_rabbitmq
+  roles: [svc_rabbitmq]
+
+- name: Valkey
+  hosts: role_valkey
+  roles: [svc_valkey]
+
+- name: ClickHouse
+  hosts: role_clickhouse
+  roles: [svc_clickhouse]
+
+- name: Node RKE2, server trước
+  hosts: role_k8s_cp:role_k8s_app
+  serial: 1
+  roles: [profile_rke2_node]
+
+- name: Ghi nhận thay đổi hợp lệ
+  hosts: all
+  roles: [aide_refresh]

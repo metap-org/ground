@@ -1,0 +1,3 @@
+---
+ops_runner_user: ci-runner
+ops_no_proxy: "localhost,127.0.0.1"   # thêm mạng nội bộ của mình

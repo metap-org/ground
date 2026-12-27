@@ -1,0 +1,4 @@
+---
+pg_data: /srv/ground/data/pg
+pg_wal: /srv/ground/wal/pg
+pg_allowed_cidrs: [10.20.10.0/24]

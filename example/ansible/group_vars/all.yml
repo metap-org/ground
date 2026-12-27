@@ -1,0 +1,7 @@
+---
+ground_generated_dir: "{{ playbook_dir }}/../generated"
+ground_bootstrap: true        # true lúc cài lần đầu: máy ra thẳng Internet. false: qua mirror và proxy
+app_listen_ip: "{{ ground_ip }}"
+app_secret_dir: "{{ ground_generated_dir }}/secrets"
+mirror_base: "{{ '' if ground_bootstrap else 'http://' ~ ground_registry_ip }}"
+apt_proxy: "{{ '' if ground_bootstrap else 'http://' ~ ground_registry_ip ~ ':3142' }}"

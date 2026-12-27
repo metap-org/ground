@@ -1,0 +1,19 @@
+---
+# Valkey (thay Redis, vì Redis 7.4 trở lên đổi giấy phép). Cài từ binary chính thức của Valkey cho Ubuntu noble
+# (valkey.io/download, mỗi release có tarball và sha256), vào /opt/valkey/<version> với symlink `current`.
+# Nâng version: đặt valkey_version và valkey_sha256 mới rồi chạy lại. Hoàn tác: trỏ lại symlink `current` về thư mục cũ rồi restart.
+valkey_version: ""        # ví dụ 9.0.7 (lấy ở valkey.io/download)
+valkey_sha256: ""         # sha256 của tarball noble x86_64 trên trang release, tự kiểm
+# URL mặc định theo mẫu của valkey.io; cần người duyệt đối chiếu với trang release của bản ghim.
+mirror_base: ""
+valkey_filename: "valkey-{{ valkey_version }}-noble-x86_64.tar.gz"
+valkey_tarball_url: "{{ (mirror_base ~ '/artifacts/valkey/' ~ valkey_filename) if mirror_base | length > 0 else ('https://download.valkey.io/releases/' ~ valkey_filename) }}"
+valkey_home: /opt/valkey
+valkey_user: valkey
+valkey_dir: /var/lib/valkey
+valkey_maxmemory: 256mb
+valkey_maxmemory_policy: noeviction   # cache thuần thì đổi thành allkeys-lru
+valkey_password: "{{ ground_secrets.valkey_password if 'valkey_password' in (ground_secrets | default({})) else lookup('ansible.builtin.password', app_secret_dir ~ '/' ~ inventory_hostname ~ '/valkey_password length=24 chars=ascii_letters,digits') }}"
+# Tài khoản và quyền (ACL của Valkey). User default luôn tắt.
+valkey_users:
+  - { name: app, password: "{{ valkey_password }}", acl: "~* &* +@all -@dangerous +info" }

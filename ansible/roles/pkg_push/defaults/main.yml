@@ -1,0 +1,6 @@
+---
+# Đẩy gói cập nhật vào máy không có đường kéo (firewall cấm mọi hướng ra). Chạy từ máy điều khiển như
+# mọi lần provision; máy đích không tự gọi ra ngoài. Gói lấy từ registry, đã được apt của registry kiểm chữ ký.
+push_registry: "{{ groups['role_registry'][0] }}"
+push_dir: "{{ ground_generated_dir | default(lookup('ansible.builtin.env', 'HOME') ~ '/.ground') }}/push"
+push_incoming: /var/cache/ground-push

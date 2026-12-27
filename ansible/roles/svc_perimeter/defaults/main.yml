@@ -1,0 +1,5 @@
+---
+# squid làm đường ra duy nhất, có danh sách tên miền được tới.
+# Dấu chấm đầu nghĩa là cả tên miền con. Danh sách này là điểm xuất phát, sẽ cần chỉnh khi chạy thật (CDN của registry đổi tên miền).
+egress_allowed_domains: [.postgresql.org, .rabbitmq.com, .clickhouse.com, .valkey.io, .ubuntu.com, .github.com, .githubusercontent.com, .ghcr.io, .k8s.io, .rancher.com, .docker.io, acme-v02.api.letsencrypt.org]
+egress_allowed_src: []        # CIDR được dùng proxy, ngoài chính máy này

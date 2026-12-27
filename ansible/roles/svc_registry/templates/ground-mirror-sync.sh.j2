@@ -1,0 +1,45 @@
+#!/bin/bash
+# {{ ansible_managed }}
+# Cập nhật mirror từ vendor và tạo SNAPSHOT mới. KHÔNG publish: client chỉ thấy bản mới khi chạy ground-mirror-promote.
+# Dùng: ground-mirror-sync [<repo>|all]
+set -euo pipefail
+export GNUPGHOME="{{ mirror_data }}/.gnupg"
+{% if mirror_egress_proxy | length > 0 %}
+export http_proxy="{{ mirror_egress_proxy }}" https_proxy="{{ mirror_egress_proxy }}"
+{% endif %}
+A="aptly -config=/etc/aptly.conf"
+want="${1:-all}"
+
+# Lấy bản mới nhất của một dòng version bằng apt, với thư mục riêng nên không đụng apt của máy.
+# Dùng: by_apt <repo> <dòng> <gói>...
+by_apt() {
+  local r="$1" series="$2" d="{{ mirror_data }}/by-apt/$1" ver; shift 2
+  mkdir -p "$d/state/lists/partial" "$d/cache/archives/partial" "$d/debs"
+  local o=(-o "Dir::State=$d/state" -o Dir::State::status=/dev/null -o "Dir::Cache=$d/cache" -o "Dir::Etc::sourcelist=$d/sources.list"
+           -o Dir::Etc::sourceparts=/dev/null -o Dir::Etc::preferencesparts=/dev/null -o APT::Architecture=amd64 -o APT::Architectures::=amd64)
+  apt-get "${o[@]}" -qq update
+  ver="$(apt-cache "${o[@]}" madison "$1" | awk -F'|' '{gsub(/ /, "", $2); print $2}' | awk -v s="$series." 'index($0, s) == 1' | sort -V | tail -1)"
+  [ -n "$ver" ] || { echo "$r không có version nào của dòng $series" >&2; exit 1; }
+  rm -f "$d"/debs/*.deb
+  ( cd "$d/debs" && apt-get "${o[@]}" -qq download "${@/%/=$ver}" )
+  $A repo show "$r" >/dev/null 2>&1 || $A repo create "$r" >/dev/null
+  $A repo add -remove-files "$r" "$d/debs"
+}
+
+for r in {{ mirror_repos | map(attribute='name') | join(' ') }}; do
+  [ "$want" = all ] || [ "$want" = "$r" ] || continue
+  snap="$r-$(date -u +%Y%m%d-%H%M%S)"
+  case "$r" in
+{% for r in mirror_repos if r.packages is defined %}
+    {{ r.name }})
+      mkdir -p "{{ mirror_data }}/by-apt/$r"
+      echo "deb [arch=amd64 signed-by={{ mirror_data }}/vendor-keys/$r.gpg] {{ r.url }} {{ r.dist }} {{ r.component }}" > "{{ mirror_data }}/by-apt/$r/sources.list"
+      by_apt "$r" "{{ r.series }}" {{ r.packages | join(' ') }}
+      $A snapshot create "$snap" from repo "$r" ;;
+{% endfor %}
+    *)
+      $A mirror update -keyring="{{ mirror_data }}/vendor-keys/$r.gpg" "$r"
+      $A snapshot create "$snap" from mirror "$r" ;;
+  esac
+  echo "snapshot mới: $snap"
+done

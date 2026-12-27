@@ -1,0 +1,33 @@
+# Ai được nói chuyện với ai. Không có ở đây thì bị chặn. Cách viết: docs/network.md
+flows:
+  - { id: F01, src: "zone:net",  dst: "role:k8s-app",  proto: tcp, ports: [80, 443] }
+  - { id: F02, src: "zone:app",  dst: "role:postgres", proto: tcp, ports: [5432] }
+  - { id: F03, src: "zone:app",  dst: "role:rabbitmq", proto: tcp, ports: [5672] }
+  - { id: F04, src: "zone:app",  dst: "role:valkey",   proto: tcp, ports: [6379] }
+  - { id: F05, src: "zone:app",  dst: "role:clickhouse", proto: tcp, ports: [9000] }
+  - { id: F06, src: "role:bastion", dst: "all-vms",    proto: tcp, ports: [22] }
+  - { id: F07, src: "all-vms-except:[net]", dst: "role:registry", proto: tcp, ports: [80, 3142] }
+  - { id: F08, src: "zone:app",  dst: "role:egress-1", proto: tcp, ports: [3128] }
+  - { id: F09, src: "role:egress-1", dst: "uplink",    proto: tcp, ports: [80, 443] }
+  # Giữa các node RKE2: cùng vùng nên chỉ firewall của từng máy chặn được.
+  - { id: K01, src: "role:k8s-app", dst: "role:k8s-cp", proto: tcp, ports: [6443, 9345], enforce: host }
+  - { id: K02, src: "zone:app", dst: "zone:app", proto: tcp, ports: [10250, 9099], enforce: host }
+  - { id: K03, src: "zone:app", dst: "zone:app", proto: udp, ports: [8472], enforce: host }
+  # etcd giữa các server, chỉ có khi cụm có nhiều server.
+  - { id: K04, src: "role:k8s-cp", dst: "role:k8s-cp", proto: tcp, ports: [2379, 2380], enforce: host, profiles: [large] }
+
+# Lưu lượng của pod vào node bằng giao diện CNI, không bằng địa chỉ của node.
+host_interfaces:
+  k8s-cp: ["cni0", "flannel.1"]
+  k8s-app: ["cni0", "flannel.1"]
+
+# Máy chỉ được khởi tạo kết nối theo ma trận.
+egress_locked: [postgres, rabbitmq, valkey, clickhouse]
+
+# Không luồng nào ở trên được vi phạm; `gen_nft.py check` dừng nếu có.
+forbidden:
+  - { id: X01, src: "zone:net",  dst: "zones:[data,ops]" }
+  - { id: X02, src: "zone:data", dst: "zones:[net,app]" }
+  - { id: X03, src: "zones:[app,data]", dst: "uplink" }
+intra_forbidden:
+  - { id: XI1, src: "role:k8s-app", dst: "role:k8s-cp", ports: [22, 2379, 2380] }

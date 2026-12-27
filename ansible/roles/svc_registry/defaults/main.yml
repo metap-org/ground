@@ -1,0 +1,56 @@
+---
+# Mirror nội bộ ở máy `registry`, giải bài toán "vùng dữ liệu không có đường ra nên không nâng version được":
+#  1. aptly: mirror CHỌN LỌC các repo apt của vendor (PGDG, Team RabbitMQ, ClickHouse), mỗi lần đồng bộ tạo SNAPSHOT,
+#     chỉ khi người vận hành PROMOTE snapshot thì client mới thấy bản mới. Ký lại bằng khoá của mirror, client ghim fingerprint khoá này.
+#  2. Kho artifact tĩnh (tarball Valkey, RKE2) kiểm sha256 trước khi nhận.
+#  3. apt-cacher-ng cho kho Ubuntu (vá bảo mật) kéo qua proxy ra (svc_perimeter).
+# Client đọc qua HTTP: apt đã kiểm chữ ký, tarball kiểm sha256.
+mirror_base: ""
+mirror_user: aptly
+mirror_data: /var/lib/aptly
+mirror_artifacts_dir: /srv/mirror/artifacts
+mirror_push_dir: /srv/mirror/push   # trung chuyển gói cho máy không kéo được, xem push.yml
+mirror_listen: "{{ app_listen_ip }}"
+mirror_local_dir: "{{ ground_generated_dir | default(lookup('ansible.builtin.env', 'HOME') ~ '/.ground') }}"
+mirror_signing_name: "Ground Mirror"
+# Qua proxy ra khi đã có; lúc dựng lần đầu (ground_bootstrap, proxy chưa có) kéo thẳng.
+mirror_egress_proxy: "{{ ('http://' ~ ground_egress_ip ~ ':3128') if (ground_egress_ip is defined and ground_egress_ip | length > 0 and not (ground_bootstrap | default(true))) else '' }}"
+# Phải khớp pg_version của svc_postgres (có test kiểm).
+mirror_pg_version: 17
+mirror_apt_proxy_port: 3142
+# Dòng version ClickHouse được mirror: mỗi lần đồng bộ lấy bản mới nhất của dòng này. Đổi khi lên dòng mới.
+mirror_clickhouse_series: "26.8"
+# Mỗi kho có `filter` (aptly mirror) hoặc `packages` và `series`: lấy bằng apt. ClickHouse phải dùng cách sau, vì aptly không đọc được
+# danh mục của họ (thừa byte 0 ở cuối tệp gzip) và kho đó giữ mọi version cũ, gần 80 GB.
+mirror_repos:
+  - name: pgdg
+    url: https://apt.postgresql.org/pub/repos/apt
+    dist: "{{ ansible_facts['distribution_release'] }}-pgdg"
+    component: main
+    key_url: https://apt.postgresql.org/pub/repos/apt/ACCC4CF8.asc
+    key_fingerprint: B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8
+    filter: "postgresql-{{ mirror_pg_version }} | postgresql-client-{{ mirror_pg_version }} | postgresql-common | postgresql-client-common | libpq5"
+  - name: rabbitmq-erlang
+    url: "https://deb1.rabbitmq.com/rabbitmq-erlang/ubuntu/{{ ansible_facts['distribution_release'] }}"
+    dist: "{{ ansible_facts['distribution_release'] }}"
+    component: main
+    key_url: https://github.com/rabbitmq/signing-keys/releases/download/3.0/rabbitmq-release-signing-key.asc
+    key_fingerprint: 0A9AF2115F4687BD29803A206B73A36E6026DFCA
+    filter: "Name (~ ^erlang)"
+  - name: rabbitmq-server
+    url: "https://deb1.rabbitmq.com/rabbitmq-server/ubuntu/{{ ansible_facts['distribution_release'] }}"
+    dist: "{{ ansible_facts['distribution_release'] }}"
+    component: main
+    key_url: https://github.com/rabbitmq/signing-keys/releases/download/3.0/rabbitmq-release-signing-key.asc
+    key_fingerprint: 0A9AF2115F4687BD29803A206B73A36E6026DFCA
+    filter: "rabbitmq-server"
+  - name: clickhouse
+    url: https://packages.clickhouse.com/deb
+    dist: lts
+    component: main
+    key_url: https://packages.clickhouse.com/rpm/lts/repodata/repomd.xml.key
+    key_fingerprint: 3A9EA1193A97B548BE1457D48919F6BD2B48D754
+    packages: [clickhouse-common-static, clickhouse-server, clickhouse-client]
+    series: "{{ mirror_clickhouse_series }}"
+# Artifact: {name, filename, url, sha256}. Ghim sha256 lấy từ trang phát hành của vendor.
+mirror_artifacts: []

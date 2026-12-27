@@ -1,0 +1,19 @@
+---
+# Cài từ repo PGDG chính thức của PostgreSQL (apt.postgresql.org), không dùng gói của Ubuntu.
+# Nâng version nhỏ: đặt pg_pkg_version (ví dụ "17.5-1.pgdg24.04+1") rồi chạy lại. Nâng version lớn: xem docs/upgrade.md.
+pg_version: 17
+pg_pkg_version: ""      # rỗng: bản mới nhất của repo lúc cài lần đầu; sau đó gói bị hold nên không tự đổi
+pg_repo_key_fingerprint: B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8
+# Mặc định theo gói Debian; có đĩa dữ liệu và WAL riêng thì ghi đè hai biến này.
+pg_data: "/var/lib/postgresql/{{ pg_version }}/main"
+pg_wal: ""
+pg_db: app
+pg_user: app
+# Mật khẩu lấy từ ground_secrets.postgres_password nếu có, không thì tự sinh và lưu ở app_secret_dir trên máy điều khiển.
+pg_password: "{{ ground_secrets.postgres_password if 'postgres_password' in (ground_secrets | default({})) else lookup('ansible.builtin.password', app_secret_dir ~ '/' ~ inventory_hostname ~ '/postgres_password length=24 chars=ascii_letters,digits') }}"
+pg_allowed_cidrs: []        # CIDR được đăng nhập từ xa (TLS, scram); rỗng: chỉ từ chính máy này
+# Bộ nhớ. os_tuning dành hugepage cho 512MB: đổi pg_shared_buffers thì đổi cả vm.nr_hugepages.
+pg_shared_buffers: 512MB
+pg_effective_cache_size: 2GB
+pg_max_connections: 200
+pg_settings: {}             # tham số khác của postgresql.conf, ví dụ {work_mem: 16MB}

@@ -1,0 +1,12 @@
+# host là số cuối của địa chỉ trong từng vùng.
+profile: small
+vms:
+  - { name: fw-1,   zones: [net, app, data, ops], host: 1, roles: [firewall] }
+  - { name: cp-1,   zones: [app],  host: 11, roles: [k8s-cp] }
+  - { name: wk-1,   zones: [app],  host: 21, roles: [k8s-app] }
+  - { name: wk-2,   zones: [app],  host: 22, roles: [k8s-app] }
+  - { name: db-1,   zones: [data], host: 11, roles: [postgres, rabbitmq, valkey],
+      disks: [{ name: data, size: 50GiB, mount: /srv/ground/data }, { name: wal, size: 10GiB, mount: /srv/ground/wal }] }
+  - { name: ch-1,   zones: [data], host: 12, roles: [clickhouse] }
+  - { name: ops-1,  zones: [ops],  host: 11, roles: [bastion, registry, egress-1] }
+  - { name: client, zones: [net],  host: 11, roles: [client] }

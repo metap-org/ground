@@ -71,3 +71,7 @@ Cài thật qua SSH vào container Ubuntu 24.04 có systemd, mỗi app một má
 ## Sửa repo này
 
 `make check` chạy mọi kiểm tra (cần Python có `pyyaml ansible ansible-lint`, và nft với quyền root). Sửa `tools/gen_apps.py` thì chạy `make apps`.
+
+## Giấy phép
+
+[Apache-2.0](LICENSE)

@@ -40,6 +40,8 @@ Ngày 30/12/2026, container Ubuntu 24.04 có systemd trên một máy tính, Rab
 | Máy đang giữ địa chỉ tắt đột ngột | 3,2 giây | 9,6 giây | 3,6 giây |
 | Máy đó bị rút dây mạng | 15 giây | 10,5 giây | 4,3 giây |
 | Đổi cấu hình, khởi động lại lần lượt | 4,1 giây | 2,3 giây | 5,8 giây |
+| Hai máy tắt cùng lúc | không ghi được | không ghi được | đọc được, không ghi được |
+| Bật lại cả hai | ghi được sau 4 giây | sau 33 giây | sau 11 giây |
 | Dòng đã báo xong mà mất | 0 | 0 | 0 |
 | Thay một máy bằng máy trắng | được | 45 giây | 1 phút 19 giây |
 
@@ -49,7 +51,7 @@ Số giây là khoảng dài nhất không ghi được. Chạy role lần hai k
 - **ClickHouse** có một lần một dòng chưa kịp sang máy kia; nó hiện lại khi máy cũ chạy lại. Máy cũ mất hẳn thì dòng đó mất.
 - **RabbitMQ:** máy im lặng thì các máy kia đợi `net_ticktime` rồi mới bỏ nó. Role đặt 15 giây; mặc định của RabbitMQ là 60.
 
-**Chưa thử:** máy và switch thật, dữ liệu lớn, hai máy cùng mất, ba ứng dụng cùng tải nặng.
+**Chưa thử:** máy và switch thật, dữ liệu lớn, ba ứng dụng cùng tải nặng.
 
 ## Khi có chuyện
 

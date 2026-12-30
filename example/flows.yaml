@@ -22,6 +22,7 @@ flows:
   - { id: P03, src: "role:valkey", dst: "role:valkey", proto: tcp, ports: [6379, 26379], enforce: host, profiles: [large] }
   - { id: P04, src: "role:clickhouse", dst: "role:clickhouse", proto: tcp, ports: [9000, 9009, 9181, 9234], enforce: host, profiles: [large] }
   - { id: P05, src: "role:rabbitmq", dst: "role:rabbitmq", proto: vrrp, ports: [], enforce: host, profiles: [large] }
+  - { id: P07, src: "role:valkey", dst: "role:valkey", proto: vrrp, ports: [], enforce: host, profiles: [large] }
   - { id: P06, src: "role:clickhouse", dst: "role:clickhouse", proto: vrrp, ports: [], enforce: host, profiles: [large] }
 
 # Lưu lượng của pod vào node bằng giao diện CNI, không bằng địa chỉ của node.

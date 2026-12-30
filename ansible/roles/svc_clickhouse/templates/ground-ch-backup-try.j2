@@ -1,0 +1,21 @@
+#!/bin/bash
+# {{ ansible_managed }}
+# Phục hồi thử bản mới nhất vào cơ sở dữ liệu tạm ground_try, đọc hết mọi bảng, rồi xoá.
+set -euo pipefail
+q() { clickhouse-client --receive_timeout 86400 -q "$1"; }
+trap 'q "drop database if exists ground_try sync"' EXIT
+start=$(date +%s)
+for db in {{ (clickhouse_databases if clickhouse_clustered else []) | join(' ') }} {{ "$(q \"select name from system.databases where name not in ('system','INFORMATION_SCHEMA','information_schema','ground_try','default')\")" if not clickhouse_clustered }}; do
+  q "drop database if exists ground_try sync"
+  ground-ch-restore latest "$db" ground_try
+  for t in $(q "select name from system.tables where database = 'ground_try' and engine like '%MergeTree'"); do q "check table ground_try.\`$t\`" | grep -qx 1; done
+done
+now=$(date +%s); out={{ clickhouse_backup_measures }}/ground-ch-backup-try.prom
+cat >$out.new <<X
+# TYPE backup_restored_timestamp_seconds gauge
+backup_restored_timestamp_seconds{what="clickhouse",name="{{ clickhouse_backup_name }}"} $now
+# TYPE backup_restore_seconds gauge
+backup_restore_seconds{what="clickhouse",name="{{ clickhouse_backup_name }}"} $((now - start))
+X
+chmod 644 $out.new; mv $out.new $out
+echo "phục hồi được, $((now - start)) giây"

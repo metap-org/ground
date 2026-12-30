@@ -1,4 +1,17 @@
 ---
+- name: Cụm phải có số máy lẻ, từ 3, và có máy này
+  ansible.builtin.assert:
+    that: [rabbit_cluster_ips | unique | length >= 3, rabbit_cluster_ips | length is odd, app_listen_ip in rabbit_cluster_ips]
+    fail_msg: "rabbit_cluster_ips={{ rabbit_cluster_ips }} phải có 3 hoặc 5 địa chỉ khác nhau và có {{ app_listen_ip }}."
+    quiet: true
+  when: rabbit_clustered
+
+- name: Nghe được trên địa chỉ ảo
+  ansible.builtin.include_role:
+    name: svc_vip
+    tasks_from: listen
+  when: rabbit_clustered and rabbit_vip | length > 0
+
 - name: Repo Erlang của Team RabbitMQ (khoá ký ghim fingerprint)
   ansible.builtin.include_role:
     name: vendor_repo
@@ -49,28 +62,59 @@
   loop: "{{ erlang_packages + ['rabbitmq-server'] }}"
   changed_when: false
 
-- name: Nghe trên IP của máy, không guest
-  ansible.builtin.copy:
+- name: Khoá chung của cụm (đổi thì dừng RabbitMQ trước)
+  ansible.builtin.include_tasks: cookie.yml
+  when: rabbit_clustered
+
+- name: Cấu hình
+  ansible.builtin.template:
+    src: rabbitmq.conf.j2
     dest: /etc/rabbitmq/rabbitmq.conf
+    owner: root
+    group: root
     mode: "0644"
-    content: |
-      listeners.tcp.1 = {{ app_listen_ip }}:5672
-      # Ngưỡng bộ nhớ và đĩa tường minh; disk_free_limit >= ngưỡng bộ nhớ (khuyến nghị production checklist của RabbitMQ).
-      vm_memory_high_watermark.relative = 0.4
-      disk_free_limit.absolute = {{ rabbit_disk_free_limit }}
-      log.file.level = info
   notify: restart rabbitmq
 
-- name: epmd và cổng phân tán chỉ nghe loopback (một node, không cần cụm)
-  ansible.builtin.copy:
+- name: Tên node, cổng giữa các máy
+  ansible.builtin.template:
+    src: rabbitmq-env.conf.j2
     dest: /etc/rabbitmq/rabbitmq-env.conf
+    owner: root
+    group: root
     mode: "0644"
-    content: |
-      # Tên node phải trỏ về loopback, nếu không RabbitMQ không tìm thấy epmd và không khởi động.
-      NODENAME={{ rabbit_nodename }}
-      ERL_EPMD_ADDRESS=127.0.0.1
-      SERVER_ADDITIONAL_ERL_ARGS="-kernel inet_dist_use_interface {127,0,0,1}"
   notify: restart rabbitmq
+
+- name: Thư mục drop-in
+  ansible.builtin.file:
+    path: /etc/systemd/system/rabbitmq-server.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: rabbit_clustered
+
+- name: Coi một máy im lặng là mất sau 15 giây
+  ansible.builtin.template:
+    src: ticktime.conf.j2
+    dest: /etc/systemd/system/rabbitmq-server.service.d/20-ground-ticktime.conf
+    owner: root
+    group: root
+    mode: "0644"
+  when: rabbit_clustered
+  notify: restart rabbitmq
+
+- name: Plugin
+  ansible.builtin.copy:
+    content: "[{{ 'rabbitmq_prometheus' if rabbit_monitor_from | length > 0 }}].\n"
+    dest: /etc/rabbitmq/enabled_plugins
+    owner: root
+    group: root
+    mode: "0644"
+  notify: restart rabbitmq
+
+- name: Máy trắng thay cho một máy đã mất
+  ansible.builtin.include_tasks: rejoin.yml
+  when: rabbit_clustered
 
 - name: Khởi động lại với cấu hình mới trước khi tạo tài khoản
   ansible.builtin.meta: flush_handlers
@@ -80,6 +124,22 @@
     name: rabbitmq-server
     enabled: true
     state: started
+
+- name: Đủ máy trong cụm
+  ansible.builtin.command: rabbitmqctl -q cluster_status --formatter json
+  register: rabbit_cluster
+  changed_when: false
+  retries: 40
+  delay: 3
+  until: rabbit_cluster.rc == 0 and (rabbit_cluster.stdout | from_json).running_nodes | length == rabbit_cluster_ips | length
+  when: rabbit_clustered
+
+- name: Thời gian chờ máy im lặng đã có hiệu lực
+  ansible.builtin.command: rabbitmqctl -q eval 'net_kernel:get_net_ticktime().'
+  register: rabbit_ticktime
+  changed_when: false
+  failed_when: rabbit_ticktime.stdout | trim != '15'
+  when: rabbit_clustered
 
 - name: Tài khoản ứng dụng
   community.rabbitmq.rabbitmq_user:
@@ -92,9 +152,25 @@
     write_priv: ".*"
     state: present
   no_log: true
+  run_once: "{{ rabbit_clustered }}"
 
 - name: Xoá tài khoản guest
   community.rabbitmq.rabbitmq_user:
     user: guest
     node: "{{ rabbit_nodename }}"
     state: absent
+  run_once: "{{ rabbit_clustered }}"
+
+- name: Địa chỉ ảo ở một máy còn nhận kết nối
+  ansible.builtin.include_role:
+    name: svc_vip
+  vars:
+    vip_name: rabbitmq
+    vip_address: "{{ rabbit_vip }}"
+    vip_prefix: "{{ rabbit_vip_prefix }}"
+    vip_peers: "{{ rabbit_cluster_ips }}"
+    vip_check: |
+      #!/bin/bash
+      # Chỉ mở rồi đóng: RabbitMQ không ghi log cho kiểu hỏi này, còn gửi dở một lời chào thì có, mỗi hai giây.
+      exec 3<>/dev/tcp/{{ app_listen_ip }}/5672
+  when: rabbit_clustered and rabbit_vip | length > 0

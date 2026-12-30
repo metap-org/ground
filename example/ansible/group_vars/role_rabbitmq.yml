@@ -1,0 +1,4 @@
+---
+# Một máy (profile small) thì đứng riêng, ba máy (large) thì là cụm.
+rabbit_cluster_ips: "{{ groups['role_rabbitmq'] | map('extract', hostvars, 'ground_ip') | list if groups['role_rabbitmq'] | length > 1 else [] }}"
+rabbit_vip: "{{ ground_vip_rabbitmq | default('') }}"

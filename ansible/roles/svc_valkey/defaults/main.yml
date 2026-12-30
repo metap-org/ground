@@ -13,7 +13,31 @@ valkey_user: valkey
 valkey_dir: /var/lib/valkey
 valkey_maxmemory: 256mb
 valkey_maxmemory_policy: noeviction   # cache thuần thì đổi thành allkeys-lru
-valkey_password: "{{ ground_secrets.valkey_password if 'valkey_password' in (ground_secrets | default({})) else lookup('ansible.builtin.password', app_secret_dir ~ '/' ~ inventory_hostname ~ '/valkey_password length=24 chars=ascii_letters,digits') }}"
+valkey_password: "{{ ground_secrets.valkey_password if 'valkey_password' in (ground_secrets | default({})) else lookup('ansible.builtin.password', app_secret_dir ~ '/' ~ valkey_secret_name ~ '/valkey_password length=24 chars=ascii_letters,digits') }}"
 # Tài khoản và quyền (ACL của Valkey). User default luôn tắt.
 valkey_users:
   - { name: app, password: "{{ valkey_password }}", acl: "~* &* +@all -@dangerous +info" }
+valkey_monitor_from: []       # CIDR được đọc số đo (9121). Có thì cài redis_exporter cạnh Valkey
+valkey_exporter_version: 1.100.0
+valkey_exporter_sha256_by_arch: { amd64: "bae390cfbc09b83c739a2d440a3cd73dd2be7c437bc0e9ecf39d599d7e043047", arm64: "bb7287fae0d49ed5bded8df77f26aee7caf4fa9b0f391774c0a418c22c2744aa" }
+
+# --- Cụm: một máy chính, hai bản sao, Sentinel tự chuyển (docs/ha-data.md). Rỗng: một máy đứng riêng.
+valkey_cluster_ips: []        # địa chỉ của cả ba máy, giống nhau ở mọi máy
+valkey_cluster_name: cache-main  # tên cụm; cũng là tên Sentinel gọi, và thư mục mật khẩu ở máy điều khiển
+valkey_vip: ""                # địa chỉ ảo luôn ở máy chính. Rỗng: ứng dụng phải hỏi Sentinel (26379)
+valkey_vip_prefix: 24
+valkey_failover_ms: 5000      # máy chính im lâu hơn thì Sentinel bầu máy khác
+# Máy chính ngừng nhận ghi khi không còn bản sao nào theo kịp, để máy bị tách mạng không nhận dữ liệu rồi mất. 0: vẫn nhận.
+valkey_min_replicas: 1
+valkey_replication_password: "{{ lookup('ansible.builtin.password', app_secret_dir ~ '/' ~ valkey_secret_name ~ '/valkey_replication length=40 chars=ascii_letters,digits') }}"
+valkey_sentinel_password: "{{ lookup('ansible.builtin.password', app_secret_dir ~ '/' ~ valkey_secret_name ~ '/valkey_sentinel length=40 chars=ascii_letters,digits') }}"
+valkey_exporter_password: "{{ lookup('ansible.builtin.password', app_secret_dir ~ '/' ~ valkey_secret_name ~ '/valkey_exporter length=40 chars=ascii_letters,digits') }}"
+valkey_clustered: "{{ valkey_cluster_ips | length > 1 }}"
+valkey_secret_name: "{{ valkey_cluster_name if valkey_clustered else inventory_hostname }}"
+# Tài khoản của chính cụm, quyền theo tài liệu của Valkey Sentinel, thêm client|pause: thiếu nó thì `sentinel failover ... coordinated` im lặng không làm gì.
+valkey_system_users: >-
+  {{ ([{'name': 'replica', 'password': valkey_replication_password, 'acl': '+psync +replconf +ping'},
+       {'name': 'sentinel', 'password': valkey_sentinel_password,
+        'acl': 'allchannels +multi +exec +slaveof +replicaof +ping +subscribe +publish +info +role +config|rewrite +config|get +client|setname +client|setinfo +client|pause +client|kill +script|kill +failover'}]
+      if valkey_clustered else [])
+     + ([{'name': 'exporter', 'password': valkey_exporter_password, 'acl': '+ping +info +client|setname +config|get +latency +slowlog|len +slowlog|get'}] if valkey_monitor_from | length > 0 else []) }}

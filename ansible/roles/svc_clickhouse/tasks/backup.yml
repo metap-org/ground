@@ -1,0 +1,74 @@
+---
+- name: Lệnh sao lưu và phục hồi
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/usr/local/sbin/{{ item }}"
+    owner: root
+    group: root
+    mode: "0755"
+  loop: [ground-ch-backup, ground-ch-backup-check, ground-ch-backup-try, ground-ch-restore]
+  when: clickhouse_backup_wanted
+
+- name: Thư mục số đo
+  ansible.builtin.file:
+    path: "{{ clickhouse_backup_measures }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: clickhouse_backup_wanted
+
+- name: Việc và giờ chạy
+  ansible.builtin.template:
+    src: "job.{{ item.1 }}.j2"
+    dest: "/etc/systemd/system/{{ item.0.name }}.{{ item.1 }}"
+    owner: root
+    group: root
+    mode: "0644"
+  vars: { job: "{{ item.0 }}" }
+  loop: "{{ clickhouse_jobs | selectattr('wanted') | list | product(['service', 'timer']) | list }}"
+  loop_control: { label: "{{ item.0.name }}.{{ item.1 }}" }
+  register: clickhouse_job_files
+
+- name: Bật giờ chạy
+  ansible.builtin.systemd:
+    name: "{{ item.name }}.timer"
+    enabled: true
+    state: "{{ 'restarted' if clickhouse_job_files is changed else 'started' }}"
+    daemon_reload: true
+  loop: "{{ clickhouse_jobs | selectattr('wanted') | list }}"
+  loop_control: { label: "{{ item.name }}" }
+
+- name: Việc đang có trên máy
+  ansible.builtin.stat:
+    path: "/etc/systemd/system/{{ item.name }}.timer"
+  loop: "{{ clickhouse_jobs | rejectattr('wanted') | list }}"
+  loop_control: { label: "{{ item.name }}" }
+  register: clickhouse_jobs_off
+
+- name: Tắt việc không còn khai
+  ansible.builtin.systemd:
+    name: "{{ item.item.name }}.timer"
+    enabled: false
+    state: stopped
+  loop: "{{ clickhouse_jobs_off.results | selectattr('stat.exists') | list }}"
+  loop_control: { label: "{{ item.item.name }}" }
+
+- name: Bỏ số đo cũ, để không ai báo động về việc đã tắt
+  ansible.builtin.file:
+    path: "{{ clickhouse_backup_measures }}/{{ item.name }}.prom"
+    state: absent
+  loop: "{{ clickhouse_jobs | rejectattr('wanted') | list }}"
+  loop_control: { label: "{{ item.name }}" }
+
+- name: Số đo đầu tiên
+  ansible.builtin.systemd:
+    name: ground-ch-backup-check
+    state: started
+  when: clickhouse_backup_wanted
+  changed_when: false
+
+- name: Chưa có sao lưu
+  ansible.builtin.debug:
+    msg: "ClickHouse này KHÔNG có sao lưu (clickhouse_backup_bucket rỗng). Bản thứ hai trong cụm không thay cho sao lưu."
+  when: not clickhouse_backup_wanted

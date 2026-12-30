@@ -1,5 +1,5 @@
 """Kiểm các role mà không cần máy thật: giá trị phải khớp nhau, script phải chạy đúng."""
-import json, re, subprocess, tempfile, unittest
+import json, re, subprocess, tempfile, unittest, xml.dom.minidom
 from pathlib import Path
 import yaml
 ANS = Path(__file__).resolve().parent.parent / "ansible"
@@ -87,6 +87,46 @@ class RoleTests(unittest.TestCase):
             self.assertIn("repo1-path=/localhost\n", read("pgbackrest.conf"))
             self.assertIn("archive_mode = 'on'\n", read("ground.conf"))
             self.assertNotIn("start patroni", read("ground-pg-restore"))
+
+    def others(self, d, ips=(), me="10.0.0.1", **ev):
+        c = list(ips)
+        play("render_clusters", outdir=d, app_listen_ip=me, app_allow_from=["10.1.0.0/24"], app_ssh_from=["10.9.0.1/32"],
+             rabbit_cluster_ips=c, valkey_cluster_ips=c, clickhouse_cluster_ips=c, **ev)
+        for f in (("ground-valkey-prepare", "ground-valkey-status") if c else ()) + ("ground-ch-backup", "ground-ch-backup-try", "ground-ch-restore"):
+            self.assertEqual(subprocess.run(["bash", "-n", f"{d}/{f}"]).returncode, 0, f)
+        compile(Path(d, "ground-ch-backup-check").read_text(), "check", "exec")
+        for f in ("ground.xml", "users.xml"):
+            xml.dom.minidom.parse(f"{d}/{f}")
+        return lambda n: Path(d, n).read_text()
+
+    def test_other_clusters_of_three_machines(self):
+        ips = ["10.0.0.1", "10.0.0.2", "10.0.0.3"]
+        fw = [{"proto": "vrrp", "ports": [], "from": ips}, {"proto": "tcp", "ports": [5672]}]
+        with tempfile.TemporaryDirectory() as d:
+            read = self.others(d, ips, me="10.0.0.2", rabbit_vip="10.0.0.20", valkey_vip="10.0.0.21", clickhouse_vip="10.0.0.22", app_fw_ports=fw,
+                               clickhouse_backup_bucket="b", clickhouse_backup_endpoint="s3.lan", clickhouse_backup_key="k", clickhouse_backup_secret="s", clickhouse_backup_try="Sun 05:00")
+            self.assertIn("ip saddr { 10.0.0.1, 10.0.0.2, 10.0.0.3 } ip protocol vrrp accept", read("app.nft"))
+            # Không nghe trên địa chỉ ảo thì chuyển máy xong ứng dụng vẫn không nối được.
+            self.assertIn("listeners.tcp.2 = 10.0.0.20:5672\n", read("rabbitmq.conf"))
+            self.assertIn("bind 127.0.0.1 10.0.0.2 10.0.0.21\n", read("valkey.conf"))
+            self.assertIn("<listen_host>10.0.0.22</listen_host>", read("ground.xml"))
+            self.assertIn("default_queue_type = quorum\n", read("rabbitmq.conf"))
+            self.assertIn("NODENAME=rabbit@10.0.0.2\n", read("rabbitmq-env.conf"))
+            self.assertIn("min-replicas-to-write 1\n", read("valkey.conf"))
+            self.assertNotRegex(read("valkey.conf"), r"(?m)^replicaof")
+            self.assertIn("/run.conf --supervised", read("valkey-server.service"))
+            self.assertIn("allow_only_replicated_engine>1<", read("users.xml"))
+            jobs = {j["name"]: j for j in json.loads(read("jobs.json"))}
+            # Máy thứ hai sao lưu sau hai giờ, và chỉ máy đầu thử phục hồi.
+            self.assertEqual((jobs["ground-ch-backup"]["at"], jobs["ground-ch-backup-try"]["wanted"]), ("*-*-* 04:30", False))
+
+    def test_others_of_one_machine(self):
+        with tempfile.TemporaryDirectory() as d:
+            read = self.others(d, app_fw_ports=[])
+            self.assertIn("NODENAME=rabbit@localhost\n", read("rabbitmq-env.conf"))
+            self.assertIn("/etc/valkey/valkey.conf --supervised", read("valkey-server.service"))
+            self.assertFalse(set(re.findall(r"cluster|quorum|replica|named_collections|zookeeper", "".join(read(f) for f in ("rabbitmq.conf", "valkey.conf", "ground.xml", "users.xml")))))
+            self.assertFalse([j for j in json.loads(read("jobs.json")) if j["wanted"]])
 
     def test_push_prepare_picks_only_newer_unheld_packages(self):
         with tempfile.TemporaryDirectory() as d:

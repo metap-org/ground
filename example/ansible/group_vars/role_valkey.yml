@@ -1,0 +1,3 @@
+---
+valkey_cluster_ips: "{{ groups['role_valkey'] | map('extract', hostvars, 'ground_ip') | list if groups['role_valkey'] | length > 1 else [] }}"
+valkey_vip: "{{ ground_vip_valkey | default('') }}"

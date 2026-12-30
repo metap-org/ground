@@ -1,0 +1,18 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Valkey Sentinel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User={{ valkey_user }}
+Group={{ valkey_user }}
+ExecStartPre=/usr/local/sbin/ground-valkey-prepare sentinel
+ExecStart={{ valkey_home }}/current/bin/valkey-server {{ valkey_dir }}/sentinel.conf --sentinel --supervised systemd --daemonize no
+Restart=always
+RestartSec=3s
+Type=notify
+TimeoutStartSec=60
+
+[Install]
+WantedBy=multi-user.target

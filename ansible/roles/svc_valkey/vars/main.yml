@@ -1,0 +1,6 @@
+---
+valkey_exporter_arch: "{{ {'x86_64': 'amd64', 'aarch64': 'arm64'}[ansible_facts.architecture] }}"
+valkey_exporter_file: "redis_exporter-v{{ valkey_exporter_version }}.linux-{{ valkey_exporter_arch }}.tar.gz"
+valkey_exporter_url: >-
+  {{ mirror_base ~ '/artifacts/redis_exporter/' ~ valkey_exporter_file if mirror_base | length > 0
+     else 'https://github.com/oliver006/redis_exporter/releases/download/v' ~ valkey_exporter_version ~ '/' ~ valkey_exporter_file }}

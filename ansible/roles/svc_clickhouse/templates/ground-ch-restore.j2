@@ -1,0 +1,19 @@
+#!/bin/bash
+# {{ ansible_managed }}
+# Phục hồi một cơ sở dữ liệu ClickHouse từ S3. KHÔNG ghi đè: nơi đến phải chưa có bảng nào.
+#   ground-ch-restore list
+#   ground-ch-restore <bản|latest> <cơ sở dữ liệu> [<nơi đến>]
+# Có nơi đến thì phục hồi sang đó, để so và chép lại phần cần. Mất hết máy: chạy lại role, rồi phục hồi vào đúng tên cũ.
+set -euo pipefail
+q() { clickhouse-client --receive_timeout 86400 -q "$1"; }
+list() { q "select extract(_path, '([^/]+)/\\\\.backup'), _time from s3(ground_backup, filename = '*/.backup', format = 'One') order by substring(extract(_path, '([^/]+)/\\\\.backup'), 6)"; }
+[ "${1:-}" != list ] || { list; exit; }
+[ $# -ge 2 ] || { sed -n '3,6p' "$0"; exit 2; }
+name=$1 db=$2 to=${3:-$2}
+[ "$name" != latest ] || name=$(list | tail -1 | cut -f1)
+[ -n "$name" ] || { echo "S3 chưa có bản nào"; exit 1; }
+[ "$(q "select count() from system.tables where database = '$to'")" = 0 ] || { echo "$to đang có bảng: không ghi đè. Chọn nơi đến khác, hoặc tự xoá bảng trước."; exit 1; }
+[ "$(q "select count() from system.databases where name = '$to'")" = 1 ] || q "create database \`$to\`"
+q "RESTORE DATABASE \`$db\` AS \`$to\` FROM S3(ground_backup, '$name') SETTINGS allow_different_database_def = 1" >/dev/null
+echo "đã phục hồi $db từ $name vào $to:"
+q "select name, engine, total_rows from system.tables where database = '$to' order by name format PrettyCompactMonoBlock"

@@ -1,0 +1,18 @@
+# {{ ansible_managed }}
+# Tiến trình riêng, nên server hết bộ nhớ hay khởi động lại không kéo theo một phiếu bầu.
+[Unit]
+Description=ClickHouse Keeper
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=clickhouse
+Group=clickhouse
+WorkingDirectory={{ clickhouse_keeper_data }}
+ExecStart=/usr/bin/clickhouse keeper --config=/etc/clickhouse-keeper/keeper_config.xml
+Restart=always
+RestartSec=5
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

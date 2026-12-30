@@ -13,10 +13,19 @@ vms:
       disks: [{ name: data, size: 50GiB, mount: /srv/ground/data }, { name: wal, size: 10GiB, mount: /srv/ground/wal }] }
   - { name: db-3, zones: [data], host: 13, roles: [postgres],
       disks: [{ name: data, size: 50GiB, mount: /srv/ground/data }, { name: wal, size: 10GiB, mount: /srv/ground/wal }] }
+  # Mỗi máy một phần của cả hai cụm: RabbitMQ và Valkey ít khi cùng cần hết máy. Tải lớn thì tách ra.
   - { name: mq-1,   zones: [data], host: 21, roles: [rabbitmq, valkey] }
+  - { name: mq-2,   zones: [data], host: 22, roles: [rabbitmq, valkey] }
+  - { name: mq-3,   zones: [data], host: 23, roles: [rabbitmq, valkey] }
+  # ch-3 chỉ bỏ phiếu (Keeper), 2 CPU và 4 GB là đủ.
   - { name: ch-1,   zones: [data], host: 31, roles: [clickhouse] }
+  - { name: ch-2,   zones: [data], host: 32, roles: [clickhouse] }
+  - { name: ch-3,   zones: [data], host: 33, roles: [clickhouse] }
   - { name: ops-1,  zones: [ops],  host: 11, roles: [bastion, registry, egress-1] }
   - { name: client, zones: [net],  host: 11, roles: [client] }
-# Địa chỉ ảo: luôn ở máy chính của vai trò đó.
+# Địa chỉ ảo: ở máy chính, hoặc ở một máy còn chạy, của vai trò đó.
 vips:
   - { role: postgres, zone: data, host: 10 }
+  - { role: rabbitmq, zone: data, host: 20 }
+  - { role: valkey, zone: data, host: 29 }
+  - { role: clickhouse, zone: data, host: 30 }

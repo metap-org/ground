@@ -1,12 +1,13 @@
 ---
-# ClickHouse từ repo apt chính thức (khoá ký ghim fingerprint). Nâng version bằng clickhouse_pkg_version.
+# ClickHouse từ repo apt chính thức (khoá ký ghim fingerprint). Nâng version bằng clickhouse_pkg_version. Ba máy (--host a,b,c) là một cụm: hai bản dữ liệu, ba Keeper.
 # Chạy: bin/ground clickhouse --host <ip|local> [-e biến=giá-trị ...] [--harden]
 - name: Cài clickhouse
   hosts: all
   become: true
   vars:
     clickhouse_allowed_cidrs: "{{ app_allow_from }}"
-    app_fw_ports: [{"proto": "tcp", "ports": [9000]}]
+    clickhouse_cluster_ips: "{{ ansible_play_hosts_all | map('extract', hostvars, 'app_listen_ip') | list if ansible_play_hosts_all | length > 1 else [] }}"
+    app_fw_ports: [{"proto": "tcp", "ports": [9000]}, {"proto": "tcp", "ports": [9000, 9009, 9181, 9234], "from": "{{ clickhouse_cluster_ips }}"}, {"proto": "vrrp", "ports": [], "from": "{{ clickhouse_cluster_ips }}"}, {"proto": "tcp", "ports": [9363, 9364], "from": "{{ clickhouse_monitor_from | default([]) }}"}]
   pre_tasks:
     - name: Chuẩn nền hardening (khi --harden)
       ansible.builtin.import_role:

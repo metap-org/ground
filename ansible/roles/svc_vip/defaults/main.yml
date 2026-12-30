@@ -1,0 +1,9 @@
+---
+# Địa chỉ ảo bằng keepalived: một máy còn tốt của cụm giữ nó, máy đó hỏng thì máy khác nhận trong vài giây.
+# Bắt buộc: vip_name, vip_address, vip_peers (địa chỉ mọi máy), vip_check (nội dung script bash, thoát 0 khi máy này nên được giữ địa chỉ).
+vip_prefix: 24
+vip_interface: "{{ ansible_facts.default_ipv4.interface | default('eth0') }}"
+vip_ip: "{{ app_listen_ip }}"
+vip_id: "{{ vip_address.split('.') | last }}"   # 1..255, không trùng cụm keepalived khác trong cùng mạng
+vip_check_user: nobody
+vip_check_every: 2     # giây; hỏng hai lần liền là nhường

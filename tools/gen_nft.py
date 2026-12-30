@@ -84,6 +84,13 @@ def resolve_dst(spec, zones, prof, ips):
     return resolve(spec, zones, prof, ips) | {(n, z, ip) for n, (role, z, ip) in vips(zones, prof).items() if spec == f"role:{role}"}
 
 
+def match(f):
+    """Phần giao thức và cổng của một luật. vrrp là các máy giữ một địa chỉ ảo nói với nhau: không có cổng."""
+    if f["proto"] == "vrrp":
+        return "ip protocol vrrp"
+    return f'{f["proto"]} dport {{ {", ".join(str(p) for p in f["ports"])} }}'
+
+
 def fw_flows(flows):
     return [f for f in flows["flows"] if f.get("enforce", "fw") == "fw"]
 
@@ -124,12 +131,11 @@ def render(zones, prof, flows, bootstrap):
     L.append('    ct state invalid drop')
     for f, s, d in rules:
         up = f["dst"] == UPLINK
-        dport = ", ".join(str(p) for p in f["ports"])
         daddr = "" if up else f"ip daddr {{ {', '.join(d)} }} "
         oif = 'oifname "uplink" ' if up else ""
         cov = f.get("covers", [f["id"]])
         tag = f["id"] if cov == [f["id"]] else f'{f["id"]} ({",".join(cov) or "ngoài ma trận"})'
-        L.append(f'    ip saddr {{ {", ".join(s)} }} {daddr}{oif}{f["proto"]} dport {{ {dport} }} accept comment "{tag}"')
+        L.append(f'    ip saddr {{ {", ".join(s)} }} {daddr}{oif}{match(f)} accept comment "{tag}"')
     if bootstrap:
         z = ", ".join(zones["zones"][k]["cidr"] for k in zones["zones"] if not zones["zones"][k].get("outside"))
         L.append(f'    ip saddr {{ {z} }} oifname "uplink" tcp dport {{ 53, 80, 443 }} accept comment "BOOTSTRAP chỉ dùng lúc cài"')
@@ -173,8 +179,7 @@ def render_host(zones, prof, flows, vm_name, bootstrap=False):
         s_ips = sorted({x[2] for x in src if x[0] != vm_name})
         if not s_ips:
             continue
-        ports = ", ".join(str(p) for p in f["ports"])
-        L.append(f'    ip saddr {{ {", ".join(s_ips)} }} {f["proto"]} dport {{ {ports} }} accept comment "{f["id"]}"')
+        L.append(f'    ip saddr {{ {", ".join(s_ips)} }} {match(f)} accept comment "{f["id"]}"')
     L.append('    limit rate 5/second burst 10 packets log prefix "ground-drop-in: " level info')
     L.append('    counter drop comment "default-deny"')
     L.append("  }")
@@ -194,8 +199,7 @@ def render_host(zones, prof, flows, vm_name, bootstrap=False):
             dst = resolve_dst(f["dst"], zones, prof, ips)
             d_ips = sorted({d[2] for d in dst if d[0] != vm_name})
             if d_ips:
-                ports = ", ".join(str(p) for p in f["ports"])
-                L.append(f'    ip daddr {{ {", ".join(d_ips)} }} {f["proto"]} dport {{ {ports} }} accept comment "{f["id"]}"')
+                L.append(f'    ip daddr {{ {", ".join(d_ips)} }} {match(f)} accept comment "{f["id"]}"')
         L.append('    counter drop comment "egress-locked"')
     else:
         L.append("    type filter hook output priority 0; policy accept;")

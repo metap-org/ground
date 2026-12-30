@@ -1,0 +1,31 @@
+# {{ ansible_managed }}
+vrrp_script {{ vip_name }} {
+  script "/usr/local/sbin/ground-vip-{{ vip_name }}"
+  interval {{ vip_check_every }}
+  timeout 2
+  fall 2
+  rise 1
+  init_fail
+  user {{ vip_check_user }}
+}
+vrrp_instance {{ vip_name }} {
+  # Mọi máy bắt đầu ngang nhau; máy cũ quay lại không giành lại địa chỉ (nopreempt).
+  state BACKUP
+  nopreempt
+  interface {{ vip_interface }}
+  virtual_router_id {{ vip_id }}
+  priority {{ 200 - vip_peers.index(vip_ip) }}
+  advert_int 1
+  unicast_src_ip {{ vip_ip }}
+  unicast_peer {
+{% for i in vip_peers if i != vip_ip %}
+    {{ i }}
+{% endfor %}
+  }
+  virtual_ipaddress {
+    {{ vip_address }}/{{ vip_prefix }}
+  }
+  track_script {
+    {{ vip_name }}
+  }
+}

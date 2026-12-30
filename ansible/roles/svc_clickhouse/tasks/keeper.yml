@@ -1,0 +1,50 @@
+---
+- name: Thư mục của Keeper
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: clickhouse
+    mode: "0750"
+  loop:
+    - { path: /etc/clickhouse-keeper, owner: root }
+    - { path: "{{ clickhouse_keeper_data }}", owner: clickhouse }
+  loop_control: { label: "{{ item.path }}" }
+
+- name: Cấu hình và unit của Keeper
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: root
+    group: clickhouse
+    mode: "{{ item.mode }}"
+  loop:
+    - { src: keeper.xml.j2, dest: /etc/clickhouse-keeper/keeper_config.xml, mode: "0640" }
+    - { src: keeper.service.j2, dest: /etc/systemd/system/clickhouse-keeper.service, mode: "0644" }
+  loop_control: { label: "{{ item.dest }}" }
+  notify: restart keeper
+
+- name: Sandbox của Keeper
+  ansible.builtin.include_role:
+    name: hardened_unit
+  vars:
+    hu_unit: clickhouse-keeper
+    hu_read_write_paths: ["{{ clickhouse_keeper_data }}"]
+    hu_extra: "MemoryDenyWriteExecute=false"
+
+- name: Chạy Keeper
+  ansible.builtin.systemd:
+    name: clickhouse-keeper
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Keeper ở máy này đang theo một máy dẫn đầu  # noqa risky-shell-pipe (grep -q đóng ống sớm nên pipefail sẽ báo lỗi sai)
+  ansible.builtin.shell: exec 3<>/dev/tcp/127.0.0.1/9181; printf ruok >&3; timeout 2 cat <&3 | grep -q imok; exec 3<>/dev/tcp/127.0.0.1/9181; printf mntr >&3; timeout 2 cat <&3 | grep -Eq 'zk_server_state\s+(leader|follower)'
+  args:
+    executable: /bin/bash
+  register: clickhouse_keeper_up
+  changed_when: false
+  retries: 30
+  delay: 2
+  until: clickhouse_keeper_up.rc == 0

@@ -1,0 +1,33 @@
+---
+- name: Áp dụng thay đổi trước khi kiểm
+  ansible.builtin.meta: flush_handlers
+
+- name: Chạy Sentinel
+  ansible.builtin.systemd:
+    name: valkey-sentinel
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Một máy chính, đủ bản sao, đủ Sentinel
+  ansible.builtin.command: ground-valkey-status --check
+  register: valkey_status
+  changed_when: false
+  retries: 30
+  delay: 2
+  until: valkey_status.rc == 0
+
+- name: Địa chỉ ảo ở máy chính
+  ansible.builtin.include_role:
+    name: svc_vip
+  vars:
+    vip_name: valkey
+    vip_address: "{{ valkey_vip }}"
+    vip_prefix: "{{ valkey_vip_prefix }}"
+    vip_peers: "{{ valkey_cluster_ips }}"
+    vip_check_user: "{{ valkey_user }}"
+    vip_check_every: 1
+    vip_check: |
+      #!/bin/bash
+      exec /usr/local/sbin/ground-valkey-status --is-primary
+  when: valkey_vip | length > 0

@@ -1,0 +1,11 @@
+---
+clickhouse_backup_name: "{{ clickhouse_cluster_name if clickhouse_clustered else inventory_hostname }}"
+clickhouse_backup_wanted: "{{ clickhouse_backup_bucket | length > 0 }}"
+# Các bản của cụm cùng có việc sao lưu, cách nhau hai giờ; bản sau thấy đã có bản mới thì thôi. Nhờ vậy máy nào chết cũng vẫn có sao lưu.
+clickhouse_backup_turn: "{{ clickhouse_replica_ips.index(app_listen_ip) if clickhouse_clustered else 0 }}"
+clickhouse_jobs:
+  - { name: ground-ch-backup, what: "Sao lưu ClickHouse vào S3", wanted: "{{ clickhouse_backup_wanted }}",
+      at: "*-*-* {{ '%02d' % ((clickhouse_backup_time.split(':')[0] | int + 2 * clickhouse_backup_turn | int) % 24) }}:{{ clickhouse_backup_time.split(':')[1] }}" }
+  - { name: ground-ch-backup-check, what: "Hỏi S3 về bản sao lưu ClickHouse mới nhất", wanted: "{{ clickhouse_backup_wanted }}", at: "*:0/15" }
+  - { name: ground-ch-backup-try, what: "Phục hồi thử bản sao lưu ClickHouse mới nhất", at: "{{ clickhouse_backup_try }}",
+      wanted: "{{ clickhouse_backup_wanted and clickhouse_backup_try | length > 0 and clickhouse_backup_turn | int == 0 }}" }

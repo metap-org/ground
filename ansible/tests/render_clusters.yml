@@ -1,0 +1,46 @@
+---
+# Dựng cấu hình của RabbitMQ, Valkey, ClickHouse mà không cần máy: tools/test_roles.py đọc kết quả.
+- hosts: localhost
+  gather_facts: false
+  become: false
+  vars_files:
+    - ../roles/svc_rabbitmq/defaults/main.yml
+    - ../roles/svc_valkey/defaults/main.yml
+    - ../roles/svc_clickhouse/defaults/main.yml
+    - ../roles/svc_clickhouse/vars/main.yml
+  vars:
+    ansible_managed: "Quản lý bởi Ansible"
+    app_secret_dir: "{{ outdir }}/secrets"
+    app_fw_interfaces: []
+  tasks:
+    - name: Dựng template
+      ansible.builtin.template:
+        src: "../roles/{{ item }}.j2"
+        dest: "{{ outdir }}/{{ item | basename }}"
+        mode: "0600"
+      loop:
+        - svc_rabbitmq/templates/rabbitmq.conf
+        - svc_rabbitmq/templates/rabbitmq-env.conf
+        - svc_valkey/templates/valkey.conf
+        - svc_valkey/templates/valkey-server.service
+        - svc_clickhouse/templates/ground.xml
+        - svc_clickhouse/templates/users.xml
+        - svc_clickhouse/templates/ground-ch-backup
+        - svc_clickhouse/templates/ground-ch-backup-check
+        - svc_clickhouse/templates/ground-ch-backup-try
+        - svc_clickhouse/templates/ground-ch-restore
+        - app_firewall/templates/app.nft
+
+    - name: Template chỉ có trong cụm
+      ansible.builtin.template:
+        src: "../roles/svc_valkey/templates/{{ item }}.j2"
+        dest: "{{ outdir }}/{{ item }}"
+        mode: "0600"
+      loop: [ground-valkey-prepare, ground-valkey-status]
+      when: valkey_clustered
+
+    - name: Các việc sao lưu
+      ansible.builtin.copy:
+        content: "{{ clickhouse_jobs | to_json }}"
+        dest: "{{ outdir }}/jobs.json"
+        mode: "0600"

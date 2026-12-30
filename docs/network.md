@@ -34,6 +34,7 @@ Không viết ở đây thì bị chặn.
 |---|---|
 | `flows[].src`, `dst` | `zone:app`, `zones:[a,b]`, `role:postgres`, `all-vms`, `all-vms-except:[a]` (trừ vùng), `uplink` |
 | `flows[].enforce` | `host`: hai máy cùng vùng, không qua router, nên chỉ tường lửa của từng máy chặn được |
+| `flows[].proto` | `tcp`, `udp`, hoặc `vrrp`: các máy cùng giữ một địa chỉ ảo nói với nhau, `ports: []` |
 | `flows[].profiles` | Chỉ có ở các profile này |
 | `flows[].covers` | Các dòng của tài liệu mà luật này thay cho; mặc định là `id` |
 | `flows[].lab_only` | Không thử bằng `probes` |

@@ -1,4 +1,23 @@
 ---
+- name: Production phải có sao lưu
+  ansible.builtin.assert:
+    that: clickhouse_backup_bucket | length > 0
+    fail_msg: "clickhouse_backup_required là true mà clickhouse_backup_bucket rỗng. Xem docs/backup.md."
+    quiet: true
+  when: clickhouse_backup_required | bool
+
+- name: Cụm phải có số máy lẻ, từ 3, và có máy này
+  ansible.builtin.assert:
+    that:
+      - clickhouse_cluster_ips | unique | length >= 3
+      - clickhouse_cluster_ips | length is odd
+      - app_listen_ip in clickhouse_cluster_ips
+      - clickhouse_replica_ips | length >= 2
+      - clickhouse_replica_ips | difference(clickhouse_cluster_ips) | length == 0
+    fail_msg: "clickhouse_cluster_ips={{ clickhouse_cluster_ips }} phải có 3 hoặc 5 địa chỉ khác nhau, có {{ app_listen_ip }} và mọi clickhouse_replica_ips."
+    quiet: true
+  when: clickhouse_clustered
+
 - name: Repo ClickHouse (khoá ký ghim fingerprint)
   ansible.builtin.include_role:
     name: vendor_repo
@@ -35,35 +54,30 @@
   loop: "{{ clickhouse_packages }}"
   changed_when: false
 
-- name: Thư mục dữ liệu
-  ansible.builtin.file:
-    path: "{{ clickhouse_data }}"
-    state: directory
-    owner: clickhouse
-    group: clickhouse
-    mode: "0750"
+- name: Keeper (mọi máy của cụm)
+  ansible.builtin.include_tasks: keeper.yml
+  when: clickhouse_clustered
 
-- name: Cấu hình (nghe IP của máy, nơi để dữ liệu, bộ nhớ)
-  ansible.builtin.template:
-    src: ground.xml.j2
-    dest: /etc/clickhouse-server/config.d/90-ground.xml
-    mode: "0640"
-    owner: clickhouse
-    group: clickhouse
-  notify: restart clickhouse
-
-- name: Người dùng ứng dụng, default chỉ localhost (users.d)
-  ansible.builtin.template:
-    src: users.xml.j2
-    dest: /etc/clickhouse-server/users.d/90-ground.xml
-    mode: "0640"
-    owner: clickhouse
-    group: clickhouse
-  no_log: true
-  notify: restart clickhouse
-
-- name: Chạy
+- name: Máy chỉ bỏ phiếu thì không chạy server
   ansible.builtin.systemd:
     name: clickhouse-server
-    enabled: true
-    state: started
+    enabled: false
+    state: stopped
+  when: not clickhouse_has_data
+
+- name: Server
+  ansible.builtin.include_tasks: server.yml
+  when: clickhouse_has_data
+
+- name: Địa chỉ ảo ở một bản còn trả lời
+  ansible.builtin.include_role:
+    name: svc_vip
+  vars:
+    vip_name: clickhouse
+    vip_address: "{{ clickhouse_vip }}"
+    vip_prefix: "{{ clickhouse_vip_prefix }}"
+    vip_peers: "{{ clickhouse_replica_ips }}"
+    vip_check: |
+      #!/bin/bash
+      [ "$(curl -sf -m 1 http://127.0.0.1:8123/ping)" = Ok. ]
+  when: clickhouse_clustered and clickhouse_has_data and clickhouse_vip | length > 0

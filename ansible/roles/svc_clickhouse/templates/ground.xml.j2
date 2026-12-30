@@ -2,6 +2,9 @@
 <clickhouse>
   <listen_host>{{ clickhouse_listen }}</listen_host>
   <listen_host>127.0.0.1</listen_host>
+{% if clickhouse_clustered and clickhouse_vip | length > 0 %}
+  <listen_host>{{ clickhouse_vip }}</listen_host>
+{% endif %}
   <path>{{ clickhouse_data }}/</path>
   <tmp_path>{{ clickhouse_data }}/tmp/</tmp_path>
   <user_files_path>{{ clickhouse_data }}/user_files/</user_files_path>
@@ -10,4 +13,46 @@
   <max_server_memory_usage_to_ram_ratio>0.7</max_server_memory_usage_to_ram_ratio>
   <max_concurrent_queries>100</max_concurrent_queries>
   <logger><level>information</level><size>100M</size><count>5</count></logger>
+{% if clickhouse_monitor_from | length > 0 %}
+  <prometheus><endpoint>/metrics</endpoint><port>9363</port><metrics>true</metrics><events>true</events><asynchronous_metrics>true</asynchronous_metrics></prometheus>
+{% endif %}
+{% if clickhouse_backup_bucket | length > 0 %}
+  <named_collections>
+    <ground_backup>
+      <url>https://{{ clickhouse_backup_endpoint }}/{{ clickhouse_backup_bucket }}/clickhouse/{{ clickhouse_backup_name }}/</url>
+      <access_key_id>{{ clickhouse_backup_key }}</access_key_id>
+      <secret_access_key>{{ clickhouse_backup_secret }}</secret_access_key>
+    </ground_backup>
+  </named_collections>
+{% if clickhouse_backup_ca | length > 0 %}
+  <openSSL><client><caConfig>/etc/clickhouse-server/backup-ca.crt</caConfig><loadDefaultCAFile>true</loadDefaultCAFile><verificationMode>strict</verificationMode></client></openSSL>
+{% endif %}
+{% endif %}
+{% if clickhouse_clustered %}
+  <!-- Các bản chép cho nhau qua 9009, bằng địa chỉ chứ không bằng tên. -->
+  <interserver_http_host>{{ app_listen_ip }}</interserver_http_host>
+  <interserver_http_credentials><user>ground</user><password>{{ clickhouse_interserver_password }}</password></interserver_http_credentials>
+  <macros><shard>01</shard><replica>{{ app_listen_ip }}</replica></macros>
+  <default_replica_path>/clickhouse/tables/{uuid}/{shard}</default_replica_path>
+  <default_replica_name>{replica}</default_replica_name>
+  <zookeeper>
+{% for i in clickhouse_cluster_ips %}
+    <node><host>{{ i }}</host><port>9181</port></node>
+{% endfor %}
+    <session_timeout_ms>10000</session_timeout_ms>
+    <operation_timeout_ms>5000</operation_timeout_ms>
+  </zookeeper>
+  <remote_servers replace="true">
+    <main>
+      <secret>{{ clickhouse_interserver_password }}</secret>
+      <shard>
+        <internal_replication>true</internal_replication>
+{% for i in clickhouse_replica_ips %}
+        <replica><host>{{ i }}</host><port>9000</port></replica>
+{% endfor %}
+      </shard>
+    </main>
+  </remote_servers>
+  <distributed_ddl><path>/clickhouse/task_queue/ddl</path></distributed_ddl>
+{% endif %}
 </clickhouse>

@@ -1,5 +1,5 @@
 # {{ ansible_managed }}
-bind 127.0.0.1 {{ app_listen_ip }}
+bind 127.0.0.1 {{ app_listen_ip }}{{ ' ' ~ valkey_vip if valkey_clustered and valkey_vip | length > 0 }}
 protected-mode yes
 port 6379
 dir {{ valkey_dir }}
@@ -7,7 +7,7 @@ appendonly yes
 maxmemory {{ valkey_maxmemory }}
 maxmemory-policy {{ valkey_maxmemory_policy }}
 user default off
-{% for u in valkey_users %}
+{% for u in valkey_users + valkey_system_users %}
 user {{ u.name }} on >{{ u.password }} {{ u.acl }}
 {% endfor %}
 # Lệnh nguy hiểm bị chặn bằng ACL (-@dangerous); rename-command đã bị khuyến cáo bỏ.
@@ -19,3 +19,14 @@ aof-use-rdb-preamble yes
 lazyfree-lazy-eviction yes
 lazyfree-lazy-expire yes
 acllog-max-len 128
+{% if valkey_clustered %}
+
+# Cụm. Ai là máy chính không nằm ở đây: Sentinel quyết định, ground-valkey-prepare ghi vào {{ valkey_dir }}/run.conf.
+replica-announce-ip {{ app_listen_ip }}
+primaryuser replica
+primaryauth {{ valkey_replication_password }}
+min-replicas-to-write {{ valkey_min_replicas }}
+min-replicas-max-lag 5
+# Đứt vài giây thì chép tiếp phần thiếu, không chép lại từ đầu.
+repl-backlog-size 64mb
+{% endif %}

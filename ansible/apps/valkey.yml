@@ -1,11 +1,12 @@
 ---
-# Valkey (binary chính thức, ghim sha256) có ACL, tài khoản khai ở valkey_users. Cần valkey_version, valkey_sha256.
+# Valkey (binary chính thức, ghim sha256) có ACL, tài khoản khai ở valkey_users. Cần valkey_version, valkey_sha256. Ba máy (--host a,b,c) là một cụm tự chuyển.
 # Chạy: bin/ground valkey --host <ip|local> [-e biến=giá-trị ...] [--harden]
 - name: Cài valkey
   hosts: all
   become: true
   vars:
-    app_fw_ports: [{"proto": "tcp", "ports": [6379]}]
+    valkey_cluster_ips: "{{ ansible_play_hosts_all | map('extract', hostvars, 'app_listen_ip') | list if ansible_play_hosts_all | length > 1 else [] }}"
+    app_fw_ports: [{"proto": "tcp", "ports": [6379]}, {"proto": "tcp", "ports": [6379, 26379], "from": "{{ valkey_cluster_ips }}"}, {"proto": "vrrp", "ports": [], "from": "{{ valkey_cluster_ips }}"}, {"proto": "tcp", "ports": [9121], "from": "{{ valkey_monitor_from | default([]) }}"}]
   pre_tasks:
     - name: Chuẩn nền hardening (khi --harden)
       ansible.builtin.import_role:

@@ -1,5 +1,16 @@
 <!-- {{ ansible_managed }} -->
 <clickhouse>
+{% if clickhouse_clustered %}
+  <profiles>
+    <default>
+      <!-- Bảng MergeTree thường trong cơ sở dữ liệu của cụm thì mỗi máy giữ một nửa dữ liệu. Từ chối ngay lúc tạo. -->
+      <database_replicated_allow_only_replicated_engine>1</database_replicated_allow_only_replicated_engine>
+      <!-- Một bản đang tắt thì CREATE, ALTER vẫn xong; bản đó làm nốt khi quay lại. -->
+      <distributed_ddl_output_mode>null_status_on_timeout_only_active</distributed_ddl_output_mode>
+      <distributed_ddl_task_timeout>30</distributed_ddl_task_timeout>
+    </default>
+  </profiles>
+{% endif %}
   <users>
     <!-- Tài khoản default không mật khẩu chỉ được dùng từ chính máy này. -->
     <default>

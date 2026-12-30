@@ -1,0 +1,6 @@
+---
+- name: Đọc lại keepalived
+  ansible.builtin.systemd:
+    name: keepalived
+    state: reloaded
+  listen: reload keepalived

@@ -1,0 +1,31 @@
+---
+- name: Server trả lời
+  ansible.builtin.command: clickhouse-client -q "select 1"
+  register: clickhouse_up
+  changed_when: false
+  retries: 30
+  delay: 2
+  until: clickhouse_up.rc == 0
+
+# Máy trắng thay cho máy đã mất: Keeper vẫn còn tên cũ của nó, phải bỏ trước rồi mới vào lại và chép dữ liệu.
+- name: Cơ sở dữ liệu có ở mọi bản
+  ansible.builtin.shell: |
+    set -euo pipefail
+    q() { clickhouse-client -q "$1"; }
+    db='{{ item }}' me='{{ app_listen_ip }}' path='/clickhouse/databases/{{ item }}'
+    [ "$(q "select count() from system.databases where name = '$db'")" = 0 ] || exit 0
+    if [ "$(q "select count() from system.zookeeper where path = '/clickhouse/databases' and name = '$db'" 2>/dev/null || echo 0)" != 0 ] &&
+       [ "$(q "select count() from system.zookeeper where path = '$path/replicas' and name = '01|$me'")" != 0 ]; then
+      q "system drop database replica '01|$me' from zkpath '$path'"
+      for t in $(q "select path || name from system.zookeeper where path = '/clickhouse/tables/' " 2>/dev/null || true); do
+        [ "$(q "select count() from system.zookeeper where path = '$t/01/replicas' and name = '$me'" 2>/dev/null || echo 0)" = 0 ] || q "system drop replica '$me' from zkpath '$t/01'"
+      done
+    fi
+    q "create database \`$db\` engine = Replicated('$path', '{shard}', '{replica}')"
+    echo CHANGED
+  args:
+    executable: /bin/bash
+  loop: "{{ clickhouse_databases }}"
+  register: clickhouse_db
+  changed_when: "'CHANGED' in clickhouse_db.stdout"
+  throttle: 1

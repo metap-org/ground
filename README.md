@@ -11,6 +11,8 @@ Dựng máy chủ trước khi có phần mềm của mình trên đó: khoá h�
 
 [`watch`](https://github.com/metap-org/watch) giám sát các máy đó, `ground` không cài phần giám sát.
 
+**Chưa biết cần mấy máy:** [mô hình triển khai](docs/models.md), từ dev tới production HA.
+
 ## Cài một thứ
 
 ```bash
@@ -52,7 +54,8 @@ Trong tên biến, `ground_*` là của inventory. Mọi biến khác có mặc 
 | `hardened_unit` | Giới hạn một dịch vụ systemd: quyền, bộ nhớ, thư mục được ghi |
 | `vendor_repo` | Thêm kho apt của hãng, khoá ký phải khớp fingerprint đã ghim |
 | `svc_postgres` | PostgreSQL một máy, hoặc [cụm ba máy tự chuyển](docs/ha-postgres.md). [Sao lưu](docs/backup.md) vào S3 và số đo của nó |
-| `svc_rabbitmq`, `svc_valkey`, `svc_clickhouse` | Các kho dữ liệu, mỗi cái một máy. Chưa có bản sao hay cụm |
+| `svc_rabbitmq`, `svc_valkey`, `svc_clickhouse` | Một máy, hoặc [cụm ba máy tự chuyển](docs/ha-data.md). ClickHouse cũng [sao lưu](docs/backup.md#clickhouse) |
+| `svc_vip` | Địa chỉ ảo của một cụm, bằng keepalived |
 | `svc_etcd`, `cluster_pki` | etcd cho cụm, và chứng chỉ của các máy trong cụm |
 | `svc_perimeter` | squid: đường ra Internet có danh sách tên miền |
 | `svc_registry`, `pkg_push` | Mirror gói trong mạng kín, và đẩy bản vá vào máy không kéo được |
@@ -68,6 +71,8 @@ Cài thật qua SSH vào container Ubuntu 24.04 có systemd, mỗi app một má
 |---|---|
 | PostgreSQL 17, RabbitMQ 4.4, ClickHouse 26.8, Valkey 9.0 | Đăng nhập từ máy khác bằng tài khoản ứng dụng. Tài khoản mặc định, không mật khẩu hoặc (PostgreSQL) không TLS bị từ chối. Chạy lần hai không đổi gì |
 | Cụm PostgreSQL ba máy, sao lưu và phục hồi | Tắt máy chính, tách mạng, treo, thay máy: xem [kết quả đo](docs/ha-postgres.md#đã-thử) |
+| Cụm RabbitMQ, Valkey, ClickHouse ba máy | Tắt máy, rút dây mạng, thay máy, đổi cấu hình lúc đang ghi: xem [kết quả đo](docs/ha-data.md#đã-thử) |
+| Sao lưu ClickHouse | Dựng lại cả cụm trên máy trắng từ S3 |
 | Egress | Tên miền được phép đi qua, tên miền khác và dải IP nội bộ bị chặn |
 | Registry | Mirror đủ bốn kho, máy khác cài PostgreSQL và Valkey từ đó |
 | `push.yml` | Máy không có nguồn apt nào nhận bản vá từ registry |

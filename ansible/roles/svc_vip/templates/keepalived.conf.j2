@@ -1,0 +1,8 @@
+# {{ ansible_managed }}
+global_defs {
+  enable_script_security
+  script_user nobody
+  # Báo lại địa chỉ cho switch vài lần nữa, phòng khi lần đầu bị rơi.
+  vrrp_garp_master_refresh 60
+}
+include /etc/keepalived/conf.d/*.conf

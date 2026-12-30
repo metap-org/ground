@@ -1,0 +1,39 @@
+#!/bin/bash
+# {{ ansible_managed }}
+# Chạy trước Valkey và trước Sentinel. Sentinel ghi thêm vào tệp cấu hình mà tiến trình đọc, nên tệp đó là bản riêng ở
+# {{ valkey_dir }}, dựng lại mỗi lần chạy: phần Ansible đặt, và phần nói ai là máy chính.
+set -euo pipefail
+umask 077
+cd {{ valkey_dir }}
+ME={{ app_listen_ip }}
+export REDISCLI_AUTH={{ valkey_sentinel_password }}
+# Địa chỉ mà quá nửa Sentinel đang trả lời cùng nói. Máy chính cũ vừa bật lại nhờ vậy vào thẳng làm bản sao.
+asked=$(for i in {{ valkey_cluster_ips | join(' ') }}; do
+  timeout 2 {{ valkey_home }}/current/bin/valkey-cli -h "$i" -p 26379 --raw sentinel get-primary-addr-by-name {{ valkey_cluster_name }} 2>/dev/null | head -1 &
+done; wait)
+asked=$(sort <<<"$asked" | grep -E '^[0-9.]+$' | uniq -c | awk '$1 > {{ (valkey_cluster_ips | length) // 2 }} {print $2}' || true)
+
+case "$1" in
+server)
+  if [ -n "$asked" ]; then primary=$asked
+  elif [ -e run.conf ]; then primary=$(awk '$1 == "replicaof" || $1 == "slaveof" {print $2}' run.conf | tail -1); primary=${primary:-$ME}
+  else primary={{ valkey_cluster_ips[0] }}; fi
+  { echo "include /etc/valkey/valkey.conf"; [ "$primary" = "$ME" ] || echo "replicaof $primary 6379"; } >run.conf.new
+  mv run.conf.new run.conf ;;
+sentinel)
+  # Trạng thái cũ của Sentinel (nó là ai, máy chính, các máy nó biết) giữ nguyên; máy trắng thì hỏi các Sentinel kia.
+  touch sentinel.conf
+  { cat /etc/valkey/sentinel.conf
+    monitor=$(grep '^sentinel monitor {{ valkey_cluster_name }} ' sentinel.conf | awk '{print $4}' || true)
+    echo "sentinel monitor {{ valkey_cluster_name }} ${monitor:-${asked:-{{ valkey_cluster_ips[0] }}}} 6379 {{ (valkey_cluster_ips | length) // 2 + 1 }}"
+    cat <<X
+sentinel down-after-milliseconds {{ valkey_cluster_name }} {{ valkey_failover_ms }}
+sentinel failover-timeout {{ valkey_cluster_name }} 30000
+sentinel parallel-syncs {{ valkey_cluster_name }} 1
+sentinel auth-user {{ valkey_cluster_name }} sentinel
+sentinel auth-pass {{ valkey_cluster_name }} {{ valkey_sentinel_password }}
+X
+    grep -E '^sentinel (myid|config-epoch|leader-epoch|current-epoch|known-)' sentinel.conf || true
+  } >sentinel.conf.new
+  mv sentinel.conf.new sentinel.conf ;;
+esac

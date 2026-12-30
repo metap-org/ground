@@ -1,0 +1,13 @@
+# {{ ansible_managed }}
+[Unit]
+Description={{ job.what }}
+
+[Timer]
+OnCalendar={{ job.at }}
+RandomizedDelaySec=60
+{% if job.name == 'ground-ch-backup' %}
+Persistent=true
+{% endif %}
+
+[Install]
+WantedBy=timers.target

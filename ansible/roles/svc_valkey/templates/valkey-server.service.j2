@@ -7,7 +7,10 @@ Wants=network-online.target
 [Service]
 User={{ valkey_user }}
 Group={{ valkey_user }}
-ExecStart={{ valkey_home }}/current/bin/valkey-server /etc/valkey/valkey.conf --supervised systemd --daemonize no
+{% if valkey_clustered %}
+ExecStartPre=/usr/local/sbin/ground-valkey-prepare server
+{% endif %}
+ExecStart={{ valkey_home }}/current/bin/valkey-server {{ valkey_dir ~ '/run.conf' if valkey_clustered else '/etc/valkey/valkey.conf' }} --supervised systemd --daemonize no
 Restart=on-failure
 RestartSec=3s
 Type=notify

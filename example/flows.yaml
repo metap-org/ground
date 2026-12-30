@@ -17,6 +17,12 @@ flows:
   - { id: K04, src: "role:k8s-cp", dst: "role:k8s-cp", proto: tcp, ports: [2379, 2380], enforce: host, profiles: [large] }
   # Ba máy PostgreSQL là một cụm: chép dữ liệu, Patroni, etcd.
   - { id: P01, src: "role:postgres", dst: "role:postgres", proto: tcp, ports: [5432, 8008, 2379, 2380], enforce: host, profiles: [large] }
+  # Ba cụm kia, và keepalived giữ địa chỉ ảo của chúng.
+  - { id: P02, src: "role:rabbitmq", dst: "role:rabbitmq", proto: tcp, ports: [4369, 25672], enforce: host, profiles: [large] }
+  - { id: P03, src: "role:valkey", dst: "role:valkey", proto: tcp, ports: [6379, 26379], enforce: host, profiles: [large] }
+  - { id: P04, src: "role:clickhouse", dst: "role:clickhouse", proto: tcp, ports: [9000, 9009, 9181, 9234], enforce: host, profiles: [large] }
+  - { id: P05, src: "role:rabbitmq", dst: "role:rabbitmq", proto: vrrp, ports: [], enforce: host, profiles: [large] }
+  - { id: P06, src: "role:clickhouse", dst: "role:clickhouse", proto: vrrp, ports: [], enforce: host, profiles: [large] }
 
 # Lưu lượng của pod vào node bằng giao diện CNI, không bằng địa chỉ của node.
 host_interfaces:

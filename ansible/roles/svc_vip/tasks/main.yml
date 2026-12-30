@@ -1,0 +1,55 @@
+---
+- name: Địa chỉ ảo không trùng máy nào, và máy này thuộc cụm
+  ansible.builtin.assert:
+    that: [vip_address not in vip_peers, vip_ip in vip_peers, vip_id | int >= 1, vip_id | int <= 255]
+    quiet: true
+
+- name: Gói keepalived
+  ansible.builtin.apt:
+    name: keepalived
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Thư mục cho từng địa chỉ
+  ansible.builtin.file:
+    path: /etc/keepalived/conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Cấu hình chung
+  ansible.builtin.template:
+    src: keepalived.conf.j2
+    dest: /etc/keepalived/keepalived.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: reload keepalived
+
+- name: Lệnh hỏi máy này có nên giữ địa chỉ không
+  ansible.builtin.copy:
+    content: "{{ vip_check }}"
+    dest: "/usr/local/sbin/ground-vip-{{ vip_name }}"
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Địa chỉ này
+  ansible.builtin.template:
+    src: vip.conf.j2
+    dest: "/etc/keepalived/conf.d/{{ vip_name }}.conf"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: reload keepalived
+
+- name: Chạy
+  ansible.builtin.systemd:
+    name: keepalived
+    enabled: true
+    state: started
+
+- name: Đọc lại cấu hình
+  ansible.builtin.meta: flush_handlers

@@ -1,0 +1,10 @@
+# {{ ansible_managed }}
+[Unit]
+Description={{ job.what }}
+After=network-online.target clickhouse-server.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/{{ job.name }}
+Nice=10

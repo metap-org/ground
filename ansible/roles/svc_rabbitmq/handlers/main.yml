@@ -1,6 +1,15 @@
 ---
+# Trong cụm đang chạy: từng máy một, và chỉ tắt khi mọi hàng đợi vẫn còn đa số không có máy này.
+# Lần đầu thì mọi máy cùng lên, vì chúng đợi nhau.
 - name: Restart rabbitmq
-  ansible.builtin.systemd:
-    name: rabbitmq-server
-    state: restarted
+  ansible.builtin.shell: |
+    set -e
+    if [ {{ 1 if rabbit_clustered and rabbit_data_there.stat.exists else 0 }} = 1 ] && systemctl is-active -q rabbitmq-server; then
+      rabbitmq-upgrade -t 120 await_online_quorum_plus_one
+    fi
+    systemctl daemon-reload
+    systemctl restart rabbitmq-server
+    rabbitmqctl -q await_startup --timeout 120
+  changed_when: true
+  throttle: "{{ 1 if rabbit_clustered and rabbit_data_there.stat.exists else 0 }}"
   listen: restart rabbitmq

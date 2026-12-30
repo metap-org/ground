@@ -67,6 +67,11 @@ class NetTests(unittest.TestCase):
             gen_inventory.inventory("large", d)
             self.assertIn(f"ground_vip_postgres={vip}", (Path(d) / "inventory.ini").read_text())
 
+    def test_machines_that_share_an_address_may_talk_about_it(self):
+        text = g.render_host(*g.load("large"), "ch-1")
+        self.assertEqual(len([l for l in text.splitlines() if "ip protocol vrrp accept" in l]), 2)  # vào và ra
+        self.assertNotIn("dport {  }", text)
+
     def test_virtual_address_of_a_machine_is_found(self):
         with tempfile.TemporaryDirectory() as d:
             shutil.copytree(ROOT / "example", Path(d) / "e")

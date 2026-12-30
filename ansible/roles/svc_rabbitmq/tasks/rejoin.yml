@@ -1,0 +1,22 @@
+---
+# Tên node là địa chỉ, nên máy trắng cùng địa chỉ có cùng tên với máy đã mất. Cụm phải quên tên cũ trước.
+- name: Máy này đã có dữ liệu của cụm chưa
+  ansible.builtin.stat:
+    path: "/var/lib/rabbitmq/mnesia/{{ rabbit_nodename }}"
+  register: rabbit_data_there
+
+- name: Cụm đang chạy ở các máy kia có còn nhớ tên này không
+  ansible.builtin.command: "rabbitmqctl -q -t 10 -n rabbit@{{ item }} cluster_status --formatter json"
+  loop: "{{ rabbit_cluster_ips | difference([app_listen_ip]) }}"
+  register: rabbit_others
+  changed_when: false
+  failed_when: false
+  when: not rabbit_data_there.stat.exists
+
+- name: Bỏ tên của máy đã mất
+  ansible.builtin.command: "rabbitmqctl -n rabbit@{{ rabbit_known.0.item }} forget_cluster_node {{ rabbit_nodename }}"
+  changed_when: true
+  throttle: 1
+  vars:
+    rabbit_known: "{{ rabbit_others.results | default([]) | selectattr('rc', 'defined') | selectattr('rc', 'equalto', 0) | selectattr('stdout', 'search', rabbit_nodename) | list }}"
+  when: not rabbit_data_there.stat.exists and rabbit_known | length > 0

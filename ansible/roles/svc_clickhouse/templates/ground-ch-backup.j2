@@ -1,0 +1,27 @@
+#!/bin/bash
+# {{ ansible_managed }}
+# Sao lưu mọi cơ sở dữ liệu vào S3. Chủ nhật, hoặc khi chưa có bản đủ trong 7 ngày: bản đủ. Ngày khác: phần thay đổi so với bản đủ.
+#   ground-ch-backup          thôi nếu 20 giờ qua đã có bản (máy kia vừa làm)
+#   ground-ch-backup --now    luôn làm
+set -euo pipefail
+q() { clickhouse-client --receive_timeout 86400 -q "$1"; }
+list() { q "select _path, toUnixTimestamp(_time) from s3(ground_backup, filename = '*/.backup', format = 'One') order by _time desc settings s3_retry_attempts = 5" 2>/dev/null || {
+  # Kho chưa có tệp nào thì s3() báo lỗi như khi không đọc được: hỏi lại, và để lệnh BACKUP nói ra lỗi thật.
+  true; }; }
+now=$(date +%s); have=$(list)
+newest=$(head -1 <<<"$have" | cut -f2)
+if [ "${1:-}" != --now ] && [ -n "$newest" ] && [ $((now - newest)) -lt 72000 ]; then echo "đã có bản mới, thôi"; exit 0; fi
+full=$(grep -E '/full-[^/]+/\.backup' <<<"$have" | head -1 || true)
+base=$(cut -f1 <<<"$full" | sed -E 's|.*/([^/]+)/\.backup$|\1|')
+dbs=$(q "select arrayStringConcat(groupArray('DATABASE \`' || name || '\`'), ', ') from system.databases
+         where name not in ('system', 'INFORMATION_SCHEMA', 'information_schema', 'ground_try')
+           and (name != 'default' or (select count() from system.tables where database = 'default') > 0)")
+[ -n "$dbs" ] || { echo "không có cơ sở dữ liệu nào để sao lưu"; exit 0; }
+if [ -z "$base" ] || [ "$(date +%u)" = 7 ] || [ $((now - $(cut -f2 <<<"$full"))) -ge 604800 ]; then
+  name=full-$(date -u +%Y%m%d-%H%M%S) with=
+else
+  name=diff-$(date -u +%Y%m%d-%H%M%S) with="SETTINGS base_backup = S3(ground_backup, '$base')"
+fi
+q "BACKUP $dbs TO S3(ground_backup, '$name') $with" >/dev/null
+echo "xong $name"
+systemctl start --no-block ground-ch-backup-check

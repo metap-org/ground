@@ -1,0 +1,21 @@
+---
+- name: Khoá đang có
+  ansible.builtin.slurp:
+    src: /var/lib/rabbitmq/.erlang.cookie
+  register: rabbit_cookie_now
+  failed_when: false
+  no_log: true
+
+- name: Dừng RabbitMQ và epmd, vì tiến trình đang chạy còn giữ khoá cũ  # noqa command-instead-of-module (epmd không phải một dịch vụ)
+  ansible.builtin.shell: systemctl stop rabbitmq-server; pkill -u rabbitmq epmd || true
+  changed_when: true
+  when: rabbit_cookie_now.content | default('') | b64decode | trim != rabbit_cookie
+
+- name: Khoá chung
+  ansible.builtin.copy:
+    content: "{{ rabbit_cookie }}"
+    dest: /var/lib/rabbitmq/.erlang.cookie
+    owner: rabbitmq
+    group: rabbitmq
+    mode: "0400"
+  no_log: true

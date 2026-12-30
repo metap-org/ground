@@ -1,0 +1,25 @@
+<!-- {{ ansible_managed }} -->
+<clickhouse>
+  <logger><level>information</level><console>1</console></logger>
+  <listen_host>{{ app_listen_ip }}</listen_host>
+  <listen_host>127.0.0.1</listen_host>
+{% if clickhouse_monitor_from | length > 0 %}
+  <prometheus><endpoint>/metrics</endpoint><port>9364</port><metrics>true</metrics><events>true</events><asynchronous_metrics>true</asynchronous_metrics></prometheus>
+{% endif %}
+  <keeper_server>
+    <tcp_port>9181</tcp_port>
+    <server_id>{{ clickhouse_cluster_ips.index(app_listen_ip) + 1 }}</server_id>
+    <log_storage_path>{{ clickhouse_keeper_data }}/log</log_storage_path>
+    <snapshot_storage_path>{{ clickhouse_keeper_data }}/snapshots</snapshot_storage_path>
+    <coordination_settings>
+      <operation_timeout_ms>10000</operation_timeout_ms>
+      <session_timeout_ms>30000</session_timeout_ms>
+      <raft_logs_level>warning</raft_logs_level>
+    </coordination_settings>
+    <raft_configuration>
+{% for i in clickhouse_cluster_ips %}
+      <server><id>{{ loop.index }}</id><hostname>{{ i }}</hostname><port>9234</port></server>
+{% endfor %}
+    </raft_configuration>
+  </keeper_server>
+</clickhouse>

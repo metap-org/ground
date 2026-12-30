@@ -4,8 +4,41 @@
     daemon_reload: true
   listen: reload systemd
 
+# Trong cụm: từng máy một; máy chính nhường cho máy khác rồi mới khởi động lại, và đợi bản sao theo kịp mới sang máy sau.
 - name: Restart valkey
-  ansible.builtin.systemd:
-    name: valkey-server
-    state: restarted
+  ansible.builtin.shell: |
+    set -e
+    {% if valkey_clustered %}
+    export REDISCLI_AUTH='{{ valkey_sentinel_password }}'
+    if ground-valkey-status --check >/dev/null; then full=1; else full=0; fi
+    if [ $full = 1 ] && ground-valkey-status --is-primary; then
+      # coordinated: máy chính ngừng nhận ghi, đợi bản sao có đủ rồi mới nhường. Không có chữ này thì mất những gì ghi vào nó trong lúc chuyển.
+      for i in $(seq 60); do
+        [ $((i % 15)) != 1 ] || valkey-cli -p 26379 sentinel failover {{ valkey_cluster_name }} coordinated
+        sleep 1; ground-valkey-status --is-primary || break
+      done
+      ! ground-valkey-status --is-primary || { echo "máy chính không nhường được cho máy khác, nên không khởi động lại nó"; exit 1; }
+    fi
+    systemctl restart valkey-server
+    [ $full = 0 ] || for i in $(seq 60); do ground-valkey-status --check >/dev/null && exit 0; sleep 1; done
+    [ $full = 0 ] || { echo "cụm chưa đủ máy sau khi khởi động lại máy này"; exit 1; }
+    {% else %}
+    systemctl restart valkey-server
+    {% endif %}
+  no_log: true
+  changed_when: true
+  throttle: "{{ 1 if valkey_clustered else 0 }}"
   listen: restart valkey
+
+- name: Restart sentinel
+  ansible.builtin.systemd:
+    name: valkey-sentinel
+    state: restarted
+  throttle: 1
+  listen: restart sentinel
+
+- name: Restart valkey exporter
+  ansible.builtin.systemd:
+    name: valkey-exporter
+    state: restarted
+  listen: restart valkey exporter

@@ -1,6 +1,23 @@
 ---
+- name: Restart keeper  # noqa command-instead-of-module risky-shell-pipe (khởi động lại rồi đợi trong cùng một lượt; grep -q đóng ống sớm nên pipefail sẽ báo lỗi sai)
+  ansible.builtin.shell: |
+    systemctl daemon-reload; systemctl restart clickhouse-keeper
+    for i in $(seq 30); do
+      (exec 3<>/dev/tcp/127.0.0.1/9181; printf mntr >&3; timeout 2 cat <&3 | grep -Eq 'zk_server_state\s+(leader|follower)') 2>/dev/null && exit 0; sleep 1
+    done; echo "Keeper không có máy dẫn đầu"; exit 1
+  args:
+    executable: /bin/bash
+  throttle: 1
+  changed_when: true
+  when: clickhouse_keeper_up is defined
+  listen: restart keeper
+
+# Trong cụm: từng máy một, và đợi máy này trả lời rồi mới sang máy sau.
 - name: Restart clickhouse
-  ansible.builtin.systemd:
-    name: clickhouse-server
-    state: restarted
+  ansible.builtin.shell: |
+    set -e; systemctl restart clickhouse-server
+    for i in $(seq 60); do clickhouse-client -q "select 1" >/dev/null 2>&1 && exit 0; sleep 1; done
+    echo "ClickHouse không trả lời sau khi khởi động lại"; exit 1
+  throttle: "{{ 1 if clickhouse_clustered else 0 }}"
+  changed_when: true
   listen: restart clickhouse

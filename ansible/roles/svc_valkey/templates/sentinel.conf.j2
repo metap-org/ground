@@ -1,0 +1,11 @@
+# {{ ansible_managed }}
+# Phần chung; phần về máy chính do ground-valkey-prepare thêm vào.
+bind 127.0.0.1 {{ app_listen_ip }}
+port 26379
+protected-mode yes
+dir {{ valkey_dir }}
+sentinel announce-ip {{ app_listen_ip }}
+# Hỏi Sentinel cũng cần mật khẩu, và các Sentinel hỏi nhau bằng mật khẩu đó.
+requirepass {{ valkey_sentinel_password }}
+sentinel sentinel-pass {{ valkey_sentinel_password }}
+sentinel deny-scripts-reconfig yes

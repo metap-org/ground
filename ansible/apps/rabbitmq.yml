@@ -1,11 +1,12 @@
 ---
-# RabbitMQ và Erlang từ repo Team RabbitMQ (khoá ký ghim fingerprint), không guest.
+# RabbitMQ và Erlang từ repo Team RabbitMQ (khoá ký ghim fingerprint), không guest. Ba máy (--host a,b,c) là một cụm.
 # Chạy: bin/ground rabbitmq --host <ip|local> [-e biến=giá-trị ...] [--harden]
 - name: Cài rabbitmq
   hosts: all
   become: true
   vars:
-    app_fw_ports: [{"proto": "tcp", "ports": [5672]}]
+    rabbit_cluster_ips: "{{ ansible_play_hosts_all | map('extract', hostvars, 'app_listen_ip') | list if ansible_play_hosts_all | length > 1 else [] }}"
+    app_fw_ports: [{"proto": "tcp", "ports": [5672]}, {"proto": "tcp", "ports": [4369, 25672], "from": "{{ rabbit_cluster_ips }}"}, {"proto": "vrrp", "ports": [], "from": "{{ rabbit_cluster_ips }}"}, {"proto": "tcp", "ports": [15692], "from": "{{ rabbit_monitor_from | default([]) }}"}]
   pre_tasks:
     - name: Chuẩn nền hardening (khi --harden)
       ansible.builtin.import_role:

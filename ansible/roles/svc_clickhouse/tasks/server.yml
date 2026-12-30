@@ -1,0 +1,67 @@
+---
+- name: Nghe được trên địa chỉ ảo
+  ansible.builtin.include_role:
+    name: svc_vip
+    tasks_from: listen
+  when: clickhouse_clustered and clickhouse_vip | length > 0
+
+- name: Thư mục dữ liệu
+  ansible.builtin.file:
+    path: "{{ clickhouse_data }}"
+    state: directory
+    owner: clickhouse
+    group: clickhouse
+    mode: "0750"
+
+- name: S3 của bản sao lưu phải khai đủ
+  ansible.builtin.assert:
+    that: [clickhouse_backup_endpoint | length > 0, clickhouse_backup_key | length > 0, clickhouse_backup_secret | length > 0]
+    fail_msg: "Có clickhouse_backup_bucket thì cần cả clickhouse_backup_endpoint, clickhouse_backup_key, clickhouse_backup_secret."
+    quiet: true
+  when: clickhouse_backup_bucket | length > 0
+
+- name: CA của S3
+  ansible.builtin.copy:
+    content: "{{ clickhouse_backup_ca }}"
+    dest: /etc/clickhouse-server/backup-ca.crt
+    owner: root
+    group: root
+    mode: "0644"
+  when: clickhouse_backup_ca | length > 0
+  notify: restart clickhouse
+
+- name: Cấu hình (nghe IP của máy, nơi để dữ liệu, bộ nhớ)
+  ansible.builtin.template:
+    src: ground.xml.j2
+    dest: /etc/clickhouse-server/config.d/90-ground.xml
+    mode: "0640"
+    owner: clickhouse
+    group: clickhouse
+  no_log: true
+  notify: restart clickhouse
+
+- name: Người dùng ứng dụng, default chỉ localhost (users.d)
+  ansible.builtin.template:
+    src: users.xml.j2
+    dest: /etc/clickhouse-server/users.d/90-ground.xml
+    mode: "0640"
+    owner: clickhouse
+    group: clickhouse
+  no_log: true
+  notify: restart clickhouse
+
+- name: Chạy
+  ansible.builtin.systemd:
+    name: clickhouse-server
+    enabled: true
+    state: started
+
+- name: Áp dụng thay đổi trước khi dùng
+  ansible.builtin.meta: flush_handlers
+
+- name: Cơ sở dữ liệu có ở mọi bản
+  ansible.builtin.include_tasks: databases.yml
+  when: clickhouse_clustered
+
+- name: Sao lưu
+  ansible.builtin.include_tasks: backup.yml

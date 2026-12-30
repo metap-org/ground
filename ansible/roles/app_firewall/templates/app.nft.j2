@@ -15,7 +15,7 @@ table inet app {
     icmp type echo-request limit rate 5/second accept
     ip saddr { {{ app_ssh_from | join(', ') }} } tcp dport 22 accept comment "ssh"
 {% for r in app_fw_ports if r.from | default(app_allow_from) | length > 0 %}
-    ip saddr { {{ r.from | default(app_allow_from) | join(', ') }} } {{ r.proto | default('tcp') }} dport { {{ r.ports | join(', ') }} } accept comment "app"
+    ip saddr { {{ r.from | default(app_allow_from) | join(', ') }} } {{ 'ip protocol vrrp' if r.proto | default('tcp') == 'vrrp' else r.proto | default('tcp') ~ ' dport { ' ~ r.ports | join(', ') ~ ' }' }} accept comment "app"
 {% endfor %}
     counter drop comment "default-deny"
   }

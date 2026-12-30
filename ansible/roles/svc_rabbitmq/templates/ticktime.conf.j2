@@ -1,0 +1,5 @@
+# {{ ansible_managed }}
+# Máy mất điện hay đứt cáp không đóng kết nối, và mặc định các máy kia chờ nó tới 60 giây: trong lúc đó hàng đợi không
+# nhận, không trả. RabbitMQ bỏ qua net_ticktime trong tệp cấu hình (đo ở 4.4.1), nên đặt lúc đã chạy.
+[Service]
+ExecStartPost=-/usr/sbin/rabbitmqctl -q eval 'net_kernel:set_net_ticktime(15, 0).'

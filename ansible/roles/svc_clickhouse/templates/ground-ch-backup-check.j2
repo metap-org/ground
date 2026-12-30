@@ -1,0 +1,36 @@
+#!/usr/bin/python3 -I
+# {{ ansible_managed }}
+"""Hỏi S3 xem bản sao lưu ClickHouse mới nhất là lúc nào, rồi ghi số đo cho node-exporter.
+
+Bản nào thiếu tệp .backup là bản đang làm hoặc hỏng giữa chừng: không tính.
+"""
+import os, subprocess, time
+
+OUT = "{{ clickhouse_backup_measures }}/ground-ch-backup-check.prom"
+rows, readable = [("backup_checked_timestamp_seconds", time.time())], 0
+
+
+def ask(q):
+    return subprocess.run(["clickhouse-client", "-q", q], capture_output=True, text=True, timeout=120)
+
+
+try:
+    r = ask("select _path, toUnixTimestamp(_time) from s3(ground_backup, filename = '*/.backup', format = 'One') settings s3_retry_attempts = 2, s3_connect_timeout_ms = 3000, s3_request_timeout_ms = 10000")
+    # Kho rỗng cũng là một lỗi của s3(), nhưng là lỗi nói rằng nó đã liệt kê được.
+    readable = int(r.returncode == 0 or "there are no files" in r.stderr or "CANNOT_EXTRACT_TABLE_STRUCTURE" in r.stderr)
+    if not readable:
+        print(f"không đọc được S3: {r.stderr.strip()[:300]}")
+    else:
+        done = [(p.split("/")[-2], int(t)) for p, t in (x.split("\t") for x in r.stdout.splitlines())]
+        rows.append(("backup_last_timestamp_seconds", max((t for _, t in done), default=0)))
+        rows.append(("backup_last_full_timestamp_seconds", max((t for n, t in done if n.startswith("full-")), default=0)))
+        rows.append(("backup_oldest_timestamp_seconds", min((t for _, t in done), default=0)))
+except (OSError, ValueError, IndexError, subprocess.SubprocessError) as e:
+    print(f"không hỏi được ClickHouse: {e}")
+rows.append(("backup_readable", readable))
+
+with open(OUT + ".new", "w") as f:
+    for name, v in rows:
+        f.write(f'# TYPE {name} gauge\n{name}{% raw %}{{what="clickhouse",name="{% endraw %}{{ clickhouse_backup_name }}{% raw %}"}}{% endraw %} {v:.0f}\n')
+os.chmod(OUT + ".new", 0o644)
+os.replace(OUT + ".new", OUT)

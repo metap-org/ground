@@ -1,0 +1,15 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Số đo của Valkey cho Prometheus
+After=valkey-server.service
+
+[Service]
+User={{ valkey_user }}
+Group={{ valkey_user }}
+EnvironmentFile=/etc/valkey/exporter.env
+ExecStart=/opt/redis_exporter/{{ valkey_exporter_version }}/redis_exporter
+Restart=always
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target

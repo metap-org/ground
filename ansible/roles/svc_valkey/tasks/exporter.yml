@@ -1,0 +1,53 @@
+---
+- name: Thư mục của bản này
+  ansible.builtin.file:
+    path: "/opt/redis_exporter/{{ valkey_exporter_version }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Tải redis_exporter đã ghim và kiểm checksum
+  ansible.builtin.get_url:
+    url: "{{ valkey_exporter_url }}"
+    dest: "/var/cache/{{ valkey_exporter_file }}"
+    checksum: "sha256:{{ valkey_exporter_sha256_by_arch[valkey_exporter_arch] }}"
+    mode: "0644"
+  environment: "{{ {'https_proxy': download_proxy} if download_proxy | default('') | length > 0 else {} }}"
+
+- name: Giải nén
+  ansible.builtin.unarchive:
+    src: "/var/cache/{{ valkey_exporter_file }}"
+    dest: "/opt/redis_exporter/{{ valkey_exporter_version }}"
+    remote_src: true
+    owner: root
+    group: root
+    extra_opts: ["--strip-components=1"]
+    creates: "/opt/redis_exporter/{{ valkey_exporter_version }}/redis_exporter"
+
+- name: Mật khẩu và unit
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: root
+    group: "{{ valkey_user }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { src: exporter.env.j2, dest: /etc/valkey/exporter.env, mode: "0640" }
+    - { src: exporter.service.j2, dest: /etc/systemd/system/valkey-exporter.service, mode: "0644" }
+  loop_control: { label: "{{ item.dest }}" }
+  no_log: true
+  notify: [reload systemd, restart valkey exporter]
+
+- name: Sandbox
+  ansible.builtin.include_role:
+    name: hardened_unit
+  vars:
+    hu_unit: valkey-exporter
+
+- name: Chạy redis_exporter
+  ansible.builtin.systemd:
+    name: valkey-exporter
+    enabled: true
+    state: started
+    daemon_reload: true

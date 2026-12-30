@@ -1,0 +1,25 @@
+listeners.tcp.1 = {{ app_listen_ip }}:5672
+{% if rabbit_clustered and rabbit_vip | length > 0 %}
+listeners.tcp.2 = {{ rabbit_vip }}:5672
+{% endif %}
+# Ngưỡng bộ nhớ và đĩa tường minh; disk_free_limit >= ngưỡng bộ nhớ (khuyến nghị production checklist của RabbitMQ).
+vm_memory_high_watermark.relative = 0.4
+disk_free_limit.absolute = {{ rabbit_disk_free_limit }}
+log.file.level = info
+{% if rabbit_monitor_from | length > 0 %}
+prometheus.tcp.ip = {{ app_listen_ip }}
+prometheus.tcp.port = 15692
+{% endif %}
+{% if rabbit_clustered %}
+
+cluster_name = {{ rabbit_cluster_name }}
+cluster_formation.peer_discovery_backend = classic_config
+{% for i in rabbit_cluster_ips %}
+cluster_formation.classic_config.nodes.{{ loop.index }} = rabbit@{{ i }}
+{% endfor %}
+cluster_partition_handling = pause_minority
+# Hàng đợi bền mà ứng dụng không nói loại thì có bản ở mọi máy (quorum). Máy thay thế cũng tự nhận bản của mình.
+default_queue_type = quorum
+quorum_queue.continuous_membership_reconciliation.enabled = true
+quorum_queue.continuous_membership_reconciliation.target_group_size = {{ rabbit_cluster_ips | length }}
+{% endif %}

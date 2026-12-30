@@ -7,6 +7,19 @@
     fail_msg: "Ghim valkey_version và valkey_sha256 (từ trang release của valkey.io, tự kiểm). Không tải binary chưa kiểm."
     quiet: true
 
+- name: Cụm phải có số máy lẻ, từ 3, và có máy này
+  ansible.builtin.assert:
+    that: [valkey_cluster_ips | unique | length >= 3, valkey_cluster_ips | length is odd, app_listen_ip in valkey_cluster_ips]
+    fail_msg: "valkey_cluster_ips={{ valkey_cluster_ips }} phải có 3 hoặc 5 địa chỉ khác nhau và có {{ app_listen_ip }}."
+    quiet: true
+  when: valkey_clustered
+
+- name: Nghe được trên địa chỉ ảo
+  ansible.builtin.include_role:
+    name: svc_vip
+    tasks_from: listen
+  when: valkey_clustered and valkey_vip | length > 0
+
 - name: Người dùng dịch vụ không đăng nhập được
   ansible.builtin.user:
     name: "{{ valkey_user }}"
@@ -68,6 +81,23 @@
   no_log: true
   notify: restart valkey
 
+- name: Tìm máy chính trước khi chạy, và cấu hình Sentinel
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    mode: "{{ item.mode }}"
+    owner: root
+    group: "{{ valkey_user }}"
+  loop:
+    - { src: ground-valkey-prepare.j2, dest: /usr/local/sbin/ground-valkey-prepare, mode: "0750" }
+    - { src: ground-valkey-status.j2, dest: /usr/local/sbin/ground-valkey-status, mode: "0750" }
+    - { src: sentinel.conf.j2, dest: /etc/valkey/sentinel.conf, mode: "0640" }
+    - { src: sentinel.service.j2, dest: /etc/systemd/system/valkey-sentinel.service, mode: "0644" }
+  loop_control: { label: "{{ item.dest }}" }
+  no_log: true
+  when: valkey_clustered
+  notify: [reload systemd, restart sentinel]
+
 - name: Unit systemd
   ansible.builtin.template:
     src: valkey-server.service.j2
@@ -87,9 +117,26 @@
     hu_read_write_paths: ["{{ valkey_dir }}"]
     hu_extra: "MemoryDenyWriteExecute=false"
 
+- name: Sandbox của Sentinel
+  ansible.builtin.include_role:
+    name: hardened_unit
+  vars:
+    hu_unit: valkey-sentinel
+    hu_read_write_paths: ["{{ valkey_dir }}"]
+    hu_extra: "MemoryDenyWriteExecute=false"
+  when: valkey_clustered
+
 - name: Chạy
   ansible.builtin.systemd:
     name: valkey-server
     enabled: true
     state: started
     daemon_reload: true
+
+- name: Phần của cụm
+  ansible.builtin.include_tasks: cluster.yml
+  when: valkey_clustered
+
+- name: Số đo cho Prometheus
+  ansible.builtin.include_tasks: exporter.yml
+  when: valkey_monitor_from | length > 0

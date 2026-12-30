@@ -1,0 +1,21 @@
+#!/bin/bash
+# {{ ansible_managed }}
+# Cụm Valkey đang thế nào.   ground-valkey-status             in từng máy
+#   --check       thoát 0 khi có đúng một máy chính, đủ bản sao đã chép xong và đủ Sentinel
+#   --is-primary  thoát 0 khi máy này là máy chính
+export REDISCLI_AUTH={{ valkey_sentinel_password }}
+cli() { timeout 2 {{ valkey_home }}/current/bin/valkey-cli --user sentinel -h "$1" -p 6379 --raw info replication 2>/dev/null | tr -d '\r'; }
+if [ "${1:-}" = --is-primary ]; then cli 127.0.0.1 | grep -qx 'role:master'; exit; fi
+primaries=0 replicas=0
+for i in {{ valkey_cluster_ips | join(' ') }}; do
+  r=$(cli "$i")
+  case "$r" in
+  *role:master*) primaries=$((primaries + 1)); replicas=$(grep -c '^slave[0-9]*:.*state=online' <<<"$r"); echo "$i  máy chính, $replicas bản sao" ;;
+  *master_link_status:up*) echo "$i  bản sao của $(sed -n 's/^master_host://p' <<<"$r")" ;;
+  *role:slave*) echo "$i  bản sao, ĐANG ĐỨT với $(sed -n 's/^master_host://p' <<<"$r")" ;;
+  *) echo "$i  KHÔNG TRẢ LỜI" ;;
+  esac
+done
+quorum=$(timeout 2 {{ valkey_home }}/current/bin/valkey-cli -p 26379 --raw sentinel primary {{ valkey_cluster_name }} 2>/dev/null | grep -A1 -x num-other-sentinels | tail -1)
+echo "Sentinel ở máy này thấy ${quorum:-0} Sentinel khác"
+[ "$primaries" = 1 ] && [ "$replicas" = {{ valkey_cluster_ips | length - 1 }} ] && [ "${quorum:-0}" = {{ valkey_cluster_ips | length - 1 }} ]

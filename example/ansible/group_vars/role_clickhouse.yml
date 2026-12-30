@@ -1,2 +1,6 @@
 ---
 clickhouse_allowed_cidrs: [10.20.10.0/24]
+clickhouse_cluster_ips: "{{ groups['role_clickhouse'] | map('extract', hostvars, 'ground_ip') | list if groups['role_clickhouse'] | length > 1 else [] }}"
+clickhouse_vip: "{{ ground_vip_clickhouse | default('') }}"
+# Production: true, và khai clickhouse_backup_* (docs/backup.md).
+clickhouse_backup_required: false

@@ -1,0 +1,9 @@
+---
+# Gọi trước khi chạy dịch vụ: cho nó nghe sẵn trên địa chỉ ảo dù địa chỉ đang ở máy khác.
+- name: Cho phép nghe trên địa chỉ chưa có ở máy này
+  ansible.posix.sysctl:
+    name: net.ipv4.ip_nonlocal_bind
+    value: "1"
+    sysctl_file: /etc/sysctl.d/60-ground-vip.conf
+    state: present
+    reload: true

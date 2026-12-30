@@ -10,5 +10,31 @@ clickhouse_packages: [clickhouse-common-static, clickhouse-server, clickhouse-cl
 clickhouse_data: /var/lib/clickhouse
 clickhouse_listen: "{{ app_listen_ip }}"
 clickhouse_app_user: app
-clickhouse_app_password: "{{ ground_secrets.clickhouse_password if 'clickhouse_password' in (ground_secrets | default({})) else lookup('ansible.builtin.password', app_secret_dir ~ '/' ~ inventory_hostname ~ '/clickhouse_password length=24 chars=ascii_letters,digits') }}"
+clickhouse_app_password: "{{ ground_secrets.clickhouse_password if 'clickhouse_password' in (ground_secrets | default({})) else lookup('ansible.builtin.password', app_secret_dir ~ '/' ~ clickhouse_secret_name ~ '/clickhouse_password length=24 chars=ascii_letters,digits') }}"
 clickhouse_allowed_cidrs: []   # CIDR được dùng clickhouse_app_user, ngoài chính máy này
+clickhouse_monitor_from: []   # CIDR được đọc số đo (9363 của server, 9364 của Keeper)
+
+# --- Cụm: hai bản dữ liệu, ba Keeper (docs/ha-data.md). Rỗng: một máy đứng riêng.
+clickhouse_cluster_ips: []    # địa chỉ của cả ba máy, giống nhau ở mọi máy. Máy nào cũng chạy Keeper
+clickhouse_replica_ips: "{{ clickhouse_cluster_ips[:2] }}"   # máy giữ dữ liệu; máy còn lại chỉ bỏ phiếu, nhỏ cũng được
+clickhouse_cluster_name: ch-main  # tên cụm; cũng là thư mục mật khẩu ở máy điều khiển
+clickhouse_vip: ""            # địa chỉ ảo ở một bản còn chạy. Rỗng: ứng dụng khai cả hai địa chỉ
+clickhouse_vip_prefix: 24
+# Tạo sẵn với ENGINE = Replicated: CREATE, ALTER, DROP bảng ở một máy là có ở mọi máy. Bảng phải là Replicated...MergeTree thì dữ liệu mới có hai bản.
+clickhouse_databases: [app]
+clickhouse_keeper_data: /var/lib/clickhouse-keeper
+clickhouse_interserver_password: "{{ lookup('ansible.builtin.password', app_secret_dir ~ '/' ~ clickhouse_secret_name ~ '/clickhouse_interserver length=40 chars=ascii_letters,digits') }}"
+clickhouse_clustered: "{{ clickhouse_cluster_ips | length > 1 }}"
+clickhouse_has_data: "{{ not clickhouse_clustered or app_listen_ip in clickhouse_replica_ips }}"
+clickhouse_secret_name: "{{ clickhouse_cluster_name if clickhouse_clustered else inventory_hostname }}"
+
+# --- Sao lưu vào một S3, cho một máy hay cả cụm (docs/backup.md). Rỗng: không sao lưu, không giám sát sao lưu. Hợp cho dev và staging.
+clickhouse_backup_bucket: ""
+clickhouse_backup_required: false   # production đặt true: role dừng nếu quên khai clickhouse_backup_bucket
+clickhouse_backup_endpoint: ""      # ví dụ s3.eu-central-1.amazonaws.com, hoặc s3.lan:8443. Phải là HTTPS
+clickhouse_backup_key: ""           # quyền đọc, ghi, liệt kê, và xoá riêng tệp .lock (docs/backup.md)
+clickhouse_backup_secret: ""
+clickhouse_backup_ca: ""            # nội dung PEM của CA, khi S3 dùng CA riêng
+clickhouse_backup_time: "02:30"     # hằng ngày; chủ nhật là bản đủ, ngày khác là phần thay đổi
+clickhouse_backup_try: ""           # ví dụ "Sun 05:00": phục hồi thử vào một cơ sở dữ liệu tạm. Cần đĩa trống bằng cả dữ liệu
+clickhouse_backup_measures: /var/lib/prometheus/node-exporter

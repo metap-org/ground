@@ -1,0 +1,11 @@
+NODENAME={{ rabbit_nodename }}
+{% if rabbit_clustered %}
+# Tên node là địa chỉ, nên không cần DNS. Các máy nói chuyện qua 4369 và 25672, chỉ mở cho nhau.
+USE_LONGNAME=true
+ERL_EPMD_ADDRESS={{ app_listen_ip }}
+SERVER_ADDITIONAL_ERL_ARGS="-kernel inet_dist_use_interface {{ '{' ~ app_listen_ip | replace('.', ',') ~ '}' }}"
+{% else %}
+# Một node, không cần cụm: epmd và cổng phân tán chỉ nghe loopback. Tên node phải trỏ về loopback, nếu không RabbitMQ không khởi động.
+ERL_EPMD_ADDRESS=127.0.0.1
+SERVER_ADDITIONAL_ERL_ARGS="-kernel inet_dist_use_interface {127,0,0,1}"
+{% endif %}

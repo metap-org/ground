@@ -1,0 +1,13 @@
+---
+# Từng máy một, và chỉ sang máy sau khi máy này đã trả lời: cụm không mất đa số.
+- name: Khởi động lại etcd
+  ansible.builtin.shell: |
+    set -e
+    systemctl daemon-reload
+    systemctl restart etcd
+    for i in $(seq 30); do ETCDCTL_ENDPOINTS=https://{{ etcd_ip }}:2379 ground-etcdctl endpoint health >/dev/null 2>&1 && exit 0; sleep 1; done
+    echo "etcd không trả lời sau khi khởi động lại"; exit 1
+  throttle: 1
+  changed_when: true
+  when: etcd_data_there.stat.exists
+  listen: restart etcd

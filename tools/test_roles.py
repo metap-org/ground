@@ -26,7 +26,7 @@ class RoleTests(unittest.TestCase):
         self.assertEqual({k: int(t["sysctl"][k]) for k in ("vm.nr_hugepages", "vm.overcommit_memory", "net.ipv4.tcp_keepalive_time")},
                          {"vm.nr_hugepages": 300, "vm.overcommit_memory": 1, "net.ipv4.tcp_keepalive_time": 60})
         self.assertEqual(t["thp"], "never")
-        self.assertEqual(sorted(t["limits"]), ["postgresql@", "rabbitmq-server", "valkey-server"])
+        self.assertEqual(sorted(t["limits"]), ["patroni", "postgresql@", "rabbitmq-server", "valkey-server"])
         self.assertEqual(self.tuning(["role_k8s_cp"])["modules"], ["overlay", "br_netfilter", "nf_conntrack"])
 
     def test_a_product_adds_and_changes_tuning(self):
@@ -48,6 +48,45 @@ class RoleTests(unittest.TestCase):
         for role in ("svc_postgres", "svc_rabbitmq", "svc_clickhouse"):
             used |= set(re.findall(r"vendor_repo_name: (\S+)", (ROLES / role / "tasks/main.yml").read_text(encoding="utf-8")))
         self.assertEqual({m["name"] for m in mirror["mirror_repos"]}, used)
+
+    def postgres(self, d, **ev):
+        play("render_postgres", outdir=d, app_allow_from=["10.1.0.0/24"], app_ssh_from=["10.9.0.1/32"], pg_allowed_cidrs=["10.1.0.0/24"],
+             pg_backup_bucket="b", pg_backup_endpoint="s3.lan:8443", pg_backup_key="k", pg_backup_secret="s", pg_settings={"work_mem": "16MB"}, **ev)
+        for f in ("ground-pg-backup", "ground-pg-restore", "ground-pg-rejoin", "ground-pg-backup-try"):
+            self.assertEqual(subprocess.run(["bash", "-n", f"{d}/{f}"]).returncode, 0, f)
+        compile(Path(d, "ground-pg-backup-check").read_text(), "check", "exec")
+        return lambda n: Path(d, n).read_text()
+
+    def test_postgres_of_three_machines(self):
+        ips = ["10.0.0.1", "10.0.0.2", "10.0.0.3"]
+        fw = [{"proto": "tcp", "ports": [5432]}, {"proto": "tcp", "ports": [2379], "from": ips}, {"proto": "tcp", "ports": [2381], "from": []}]
+        for ttl in (20, 30, 60):
+            with tempfile.TemporaryDirectory() as d:
+                read = self.postgres(d, pg_cluster_ips=ips, pg_vip="10.0.0.10", pg_failover_ttl=ttl, app_fw_ports=fw)
+                conf, dcs = yaml.safe_load(read("patroni.yml")), yaml.safe_load(read("patroni-dcs.yml"))
+                self.assertEqual(conf["bootstrap"]["dcs"], dcs)
+                # Patroni đòi điều này, nếu không máy chính tự xuống trước khi thử lại xong.
+                self.assertLessEqual(dcs["loop_wait"] + 2 * dcs["retry_timeout"], dcs["ttl"])
+                hba = dcs["postgresql"]["pg_hba"]
+                # Thiếu dòng này thì máy chính cũ quay lại mà không chép theo được.
+                self.assertIn("host replication ground_replication 127.0.0.1/32 scram-sha-256", hba)
+                self.assertFalse([h for h in hba if h.startswith("host ") and not h.split()[3] in ("127.0.0.1/32", "::1/128")])
+                self.assertEqual(dcs["synchronous_mode"], "quorum")
+                self.assertEqual(dcs["postgresql"]["parameters"]["work_mem"], "16MB")
+                self.assertEqual(dcs["postgresql"]["parameters"]["archive_mode"], "on")
+                self.assertEqual(yaml.safe_load(read("vip-manager.yml"))["trigger-key"], "/service/pg-main/leader")
+                nft = read("app.nft")
+                self.assertIn("ip saddr { 10.0.0.1, 10.0.0.2, 10.0.0.3 } tcp dport { 2379 }", nft)
+                self.assertNotIn("2381", nft)
+                self.assertIn("repo1-path=/pg-main\n", read("pgbackrest.conf"))
+                self.assertIn("repo1-storage-port=8443\n", read("pgbackrest.conf"))
+
+    def test_postgres_of_one_machine(self):
+        with tempfile.TemporaryDirectory() as d:
+            read = self.postgres(d, app_fw_ports=[])
+            self.assertIn("repo1-path=/localhost\n", read("pgbackrest.conf"))
+            self.assertIn("archive_mode = 'on'\n", read("ground.conf"))
+            self.assertNotIn("start patroni", read("ground-pg-restore"))
 
     def test_push_prepare_picks_only_newer_unheld_packages(self):
         with tempfile.TemporaryDirectory() as d:

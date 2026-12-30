@@ -1,0 +1,21 @@
+#!/bin/bash
+# {{ ansible_managed }}
+# Bỏ dữ liệu PostgreSQL của MÁY NÀY và chép lại từ máy chính. Chạy bằng root, sau khi phục hồi cụm, hoặc khi một bản sao không theo kịp.
+#   ground-pg-rejoin --yes
+set -euo pipefail
+D={{ pg_data }} W={{ pg_wal | default('', true) }}
+[ "${1:-}" = --yes ] || { sed -n '3,4p' "$0"; exit 2; }
+state() { patronictl -c /etc/patroni/config.yml list -f json 2>/dev/null | python3 -Ic "import json,sys
+for x in json.load(sys.stdin):
+    if $1: print(x['Member'])"; }
+lead=$(state "x['Role'] == 'Leader' and x['State'] == 'running'" || true)
+[ -n "$lead" ] || { echo "cụm chưa có máy chính đang chạy: không bỏ gì cả"; exit 1; }
+[ "$lead" != {{ pg_member }} ] || { echo "máy này đang là máy chính: không bỏ gì cả"; exit 1; }
+systemctl stop patroni
+if [ -e "$D/postmaster.pid" ] && runuser -u postgres -- {{ pg_bin }}/pg_ctl status -D "$D" >/dev/null; then echo "PostgreSQL còn chạy ở $D"; exit 1; fi
+find "$D" -mindepth 1 -delete
+[ -z "$W" ] || find "$W" -mindepth 1 -delete
+systemctl start patroni
+echo "đang chép từ $lead"
+until [ "$(state "x['Member'] == '{{ pg_member }}' and x['State'] == 'streaming'")" = {{ pg_member }} ]; do sleep 2; done
+echo "xong, đang theo $lead"

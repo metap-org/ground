@@ -1,0 +1,40 @@
+# {{ ansible_managed }}
+# Phần chung của cả cụm, Patroni giữ trong etcd. Sửa biến của role rồi chạy lại, đừng sửa bằng patronictl edit-config.
+ttl: {{ pg_failover_ttl }}
+loop_wait: {{ [10, (pg_failover_ttl | int) // 3] | min }}
+retry_timeout: {{ [10, (pg_failover_ttl | int) // 3] | min }}
+maximum_lag_on_failover: 1048576
+primary_start_timeout: 60
+# etcd mất hết mà ba máy vẫn thấy nhau thì máy chính vẫn nhận ghi.
+failsafe_mode: true
+synchronous_mode: {{ pg_synchronous_mode | to_json }}
+postgresql:
+  use_pg_rewind: true
+  use_slots: true
+  parameters:
+    wal_level: replica
+    hot_standby: 'on'
+    wal_log_hints: 'on'
+    max_wal_senders: 10
+    max_replication_slots: 10
+    # Máy tắt lâu hơn mức này thì phải chép lại từ đầu, đổi lại đĩa của máy chính không đầy.
+    max_slot_wal_keep_size: 10GB
+    ssl_ca_file: /etc/patroni/pki/ca.crt
+    ssl_cert_file: /etc/patroni/pki/node.crt
+    ssl_key_file: /etc/patroni/pki/node.key
+{% for k, v in (pg_conf | combine(pg_conf_backup if pg_backed_up else {}) | combine(pg_settings)).items() %}
+    {{ k }}: {{ v | string | to_json }}
+{% endfor %}
+  pg_hba:
+    - local all postgres peer
+    - local all all scram-sha-256
+    # Patroni tự hỏi máy mình đang ở dòng thời gian nào. Thiếu dòng này thì máy chính cũ quay lại mà không chép theo được.
+    - host replication ground_replication 127.0.0.1/32 scram-sha-256
+    - host replication ground_replication ::1/128 scram-sha-256
+{% for i in pg_cluster_ips %}
+    - hostssl replication ground_replication {{ i }}/32 scram-sha-256
+    - hostssl postgres ground_rewind {{ i }}/32 scram-sha-256
+{% endfor %}
+{% for c in pg_allowed_cidrs %}
+    - hostssl {{ pg_db }} {{ pg_user }} {{ c }} scram-sha-256
+{% endfor %}

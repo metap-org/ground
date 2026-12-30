@@ -53,6 +53,28 @@ class NetTests(unittest.TestCase):
         self.assertNotIn("K01", text)
         self.assertNotIn("BOOTSTRAP", text)
 
+    def test_virtual_address_is_a_destination_only(self):
+        zones, prof, flows = g.load("large")
+        vip = g.vips(zones, prof)["vip-postgres"][2]
+        text, _ = g.render(zones, prof, flows, False)
+        lines = [l for l in text.splitlines() if vip in l]
+        self.assertEqual(len(lines), 1)
+        self.assertIn("dport { 5432 }", lines[0])
+        self.assertIn(vip, lines[0].split("ip daddr")[1])
+        host = g.render_host(zones, prof, flows, "db-1")
+        self.assertIn("5432, 8008, 2379, 2380", host)
+        with tempfile.TemporaryDirectory() as d:
+            gen_inventory.inventory("large", d)
+            self.assertIn(f"ground_vip_postgres={vip}", (Path(d) / "inventory.ini").read_text())
+
+    def test_virtual_address_of_a_machine_is_found(self):
+        with tempfile.TemporaryDirectory() as d:
+            shutil.copytree(ROOT / "example", Path(d) / "e")
+            f = Path(d) / "e/profiles/large.yaml"
+            f.write_text(f.read_text().replace("zone: data, host: 10 }", "zone: data, host: 11 }"))
+            g.FOLDER = Path(d) / "e"
+            self.assertTrue(any("vip-postgres trùng" in e for e in g.check("large")))
+
     def test_bootstrap_lets_every_zone_out_but_the_outside(self):
         text, _ = g.render(self.zones, self.prof, self.flows, True)
         line = next(l for l in text.splitlines() if "BOOTSTRAP" in l)

@@ -1,0 +1,3 @@
+---
+etcd_urls: "{{ etcd_ips | map('regex_replace', '^', 'https://') | map('regex_replace', '$', ':2379') | join(',') }}"
+etcd_other_urls: "{{ etcd_ips | difference([etcd_ip]) | map('regex_replace', '^', 'https://') | map('regex_replace', '$', ':2379') | join(',') }}"

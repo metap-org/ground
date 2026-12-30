@@ -24,6 +24,8 @@ Lần cài đầu, khi chưa có proxy và mirror, thêm `--bootstrap` để cá
 Danh sách máy: `name`, `zones`, `host` (số cuối của địa chỉ trong từng vùng), `roles`. Thêm `disks` thì role `disks` tạo và gắn, thêm `vars` thì thành host_vars.
 Máy có vai trò `firewall` là router. Máy có vai trò `bastion` được SSH vào router. Mỗi vai trò thành một nhóm `role_<vai trò>` trong inventory.
 
+`vips`: địa chỉ ảo của một vai trò, ví dụ `{ role: postgres, zone: data, host: 10 }`. Luồng nào tới vai trò đó cũng được tới địa chỉ này, và inventory có `ground_vip_postgres`.
+
 ## `flows.yaml`
 
 Không viết ở đây thì bị chặn.

@@ -7,8 +7,16 @@ vms:
   - { name: cp-3,   zones: [app],  host: 13, roles: [k8s-cp] }
   - { name: wk-1,   zones: [app],  host: 21, roles: [k8s-app] }
   - { name: wk-2,   zones: [app],  host: 22, roles: [k8s-app] }
-  - { name: db-1,   zones: [data], host: 11, roles: [postgres, rabbitmq, valkey],
+  - { name: db-1, zones: [data], host: 11, roles: [postgres],
       disks: [{ name: data, size: 50GiB, mount: /srv/ground/data }, { name: wal, size: 10GiB, mount: /srv/ground/wal }] }
-  - { name: ch-1,   zones: [data], host: 12, roles: [clickhouse] }
+  - { name: db-2, zones: [data], host: 12, roles: [postgres],
+      disks: [{ name: data, size: 50GiB, mount: /srv/ground/data }, { name: wal, size: 10GiB, mount: /srv/ground/wal }] }
+  - { name: db-3, zones: [data], host: 13, roles: [postgres],
+      disks: [{ name: data, size: 50GiB, mount: /srv/ground/data }, { name: wal, size: 10GiB, mount: /srv/ground/wal }] }
+  - { name: mq-1,   zones: [data], host: 21, roles: [rabbitmq, valkey] }
+  - { name: ch-1,   zones: [data], host: 31, roles: [clickhouse] }
   - { name: ops-1,  zones: [ops],  host: 11, roles: [bastion, registry, egress-1] }
   - { name: client, zones: [net],  host: 11, roles: [client] }
+# Địa chỉ ảo: luôn ở máy chính của vai trò đó.
+vips:
+  - { role: postgres, zone: data, host: 10 }

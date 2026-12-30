@@ -1,0 +1,41 @@
+---
+- name: S3 của bản sao lưu phải khai đủ
+  ansible.builtin.assert:
+    that: [pg_backup_endpoint | length > 0, pg_backup_key | length > 0, pg_backup_secret | length > 0]
+    fail_msg: "Có pg_backup_bucket thì cần cả pg_backup_endpoint, pg_backup_key, pg_backup_secret."
+    quiet: true
+
+- name: CA của S3
+  ansible.builtin.copy:
+    content: "{{ pg_backup_ca }}"
+    dest: /etc/pgbackrest-ca.crt
+    owner: root
+    group: root
+    mode: "0644"
+  when: pg_backup_ca | length > 0
+
+- name: Cấu hình pgBackRest
+  ansible.builtin.template:
+    src: pgbackrest.conf.j2
+    dest: /etc/pgbackrest.conf
+    owner: root
+    group: postgres
+    mode: "0640"
+  no_log: true
+
+- name: Lệnh sao lưu và phục hồi
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/usr/local/sbin/{{ item }}"
+    owner: root
+    group: root
+    mode: "0755"
+  loop: [ground-pg-backup, ground-pg-restore, ground-pg-backup-check, ground-pg-backup-try]
+
+- name: Thư mục số đo
+  ansible.builtin.file:
+    path: "{{ pg_backup_measures }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"

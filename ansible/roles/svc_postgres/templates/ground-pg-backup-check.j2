@@ -1,0 +1,49 @@
+#!/usr/bin/python3 -I
+# {{ ansible_managed }}
+"""Hỏi S3 xem bản sao lưu mới nhất là lúc nào, và WAL có tới nơi không, rồi ghi số đo cho node-exporter.
+
+Chạy ở mọi máy của cụm: máy chính chết thì máy khác vẫn biết. Đọc từ S3 chứ không tin lệnh sao lưu, nên bản sao bị xoá cũng thấy.
+"""
+import json, os, subprocess, time
+
+STANZA, OUT = "{{ pg_cluster_name }}", "{{ pg_backup_measures }}/ground-pg-backup-check.prom"
+NAME = "{{ pg_cluster_name if pg_clustered else inventory_hostname }}"
+
+
+def run(*cmd):
+    return subprocess.run(["runuser", "-u", "postgres", "--", *cmd], capture_output=True, text=True, timeout=120)
+
+
+rows = [("backup_checked_timestamp_seconds", time.time())]
+readable = 0
+try:
+    r = run("pgbackrest", f"--stanza={STANZA}", "--io-timeout=20", "--output=json", "info")
+    found = [s for s in json.loads(r.stdout or "[]") if s["name"] == STANZA]
+    # 0: đọc được; 2: chưa có bản nào. Khác: không đọc được S3.
+    readable = int(r.returncode == 0 and (not found or found[0]["status"]["code"] in (0, 1, 2)))
+    good = [b for s in found for b in s["backup"] if not b.get("error")]
+    if readable:
+        rows.append(("backup_last_timestamp_seconds", max([b["timestamp"]["stop"] for b in good], default=0)))
+        rows.append(("backup_last_full_timestamp_seconds", max([b["timestamp"]["stop"] for b in good if b["type"] == "full"], default=0)))
+        rows.append(("backup_oldest_timestamp_seconds", min([b["timestamp"]["stop"] for b in good], default=0)))
+        if good:
+            rows.append(("backup_size_bytes", max(good, key=lambda b: b["timestamp"]["stop"])["info"]["size"]))
+except (OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError) as e:
+    print(f"không đọc được bản sao lưu: {e}")
+rows.append(("backup_readable", readable))
+# Chỉ máy chính gửi WAL.
+try:
+    q = "select (last_failed_time > coalesce(last_archived_time, '-infinity'))::int from pg_stat_archiver where not pg_is_in_recovery()"
+    r = run("psql", "-XAtc", q)
+    if r.returncode == 0 and r.stdout.strip() != "":
+        rows.append(("backup_log_failing", int(r.stdout)))
+    elif r.returncode == 0 and run("psql", "-XAtc", "select pg_is_in_recovery()").stdout.strip() == "f":
+        rows.append(("backup_log_failing", 0))
+except (OSError, ValueError, subprocess.SubprocessError) as e:
+    print(f"không hỏi được PostgreSQL: {e}")
+
+with open(OUT + ".new", "w") as f:
+    for name, v in rows:
+        f.write(f'# TYPE {name} gauge\n{name}{% raw %}{{what="postgres",name="{NAME}"}}{% endraw %} {v:.0f}\n')
+os.chmod(OUT + ".new", 0o644)
+os.replace(OUT + ".new", OUT)

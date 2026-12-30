@@ -24,6 +24,7 @@ tuning_by_role:
     thp: never
     limits:
       "postgresql@": { LimitNOFILE: 65536 }       # drop-in cho mọi cụm, không phụ thuộc version
+      patroni: { LimitNOFILE: 65536 }             # khi là cụm
   role_valkey:
     why: "Valkey (và Redis) cần overcommit=1 để fork bgsave không thất bại; somaxconn >= tcp-backlog; THP làm trễ đuôi."
     sysctl:

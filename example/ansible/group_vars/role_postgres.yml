@@ -2,3 +2,8 @@
 pg_data: /srv/ground/data/pg
 pg_wal: /srv/ground/wal/pg
 pg_allowed_cidrs: [10.20.10.0/24]
+# Một máy (profile small) thì đứng riêng, ba máy (large) thì là cụm.
+pg_cluster_ips: "{{ groups['role_postgres'] | map('extract', hostvars, 'ground_ip') | list if groups['role_postgres'] | length > 1 else [] }}"
+pg_vip: "{{ ground_vip_postgres | default('') }}"
+# Production: true, và khai pg_backup_* (docs/backup.md). Vùng data không ra Internet, nên S3 phải ở vùng nó tới được.
+pg_backup_required: false

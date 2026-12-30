@@ -1,0 +1,14 @@
+# {{ ansible_managed }}
+[Unit]
+After=network-online.target etcd.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+ExecStartPre=-+/sbin/modprobe softdog
+ExecStartPre=-+/bin/chown postgres /dev/watchdog
+# Dừng máy chính cần thời gian để gửi nốt cho máy phụ.
+TimeoutSec=120
+Restart=always
+RestartSec=5
+LimitNOFILE=65536

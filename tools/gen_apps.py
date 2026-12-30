@@ -9,8 +9,12 @@ from pathlib import Path
 
 OUT = Path(__file__).resolve().parent.parent / "ansible" / "apps"
 
+# Nhiều máy trong một lần chạy là một cụm.
+CLUSTER = "{{ ansible_play_hosts_all | map('extract', hostvars, 'app_listen_ip') | list if ansible_play_hosts_all | length > 1 else [] }}"
+
 SIMPLE = {
-    "postgres": ("svc_postgres", [("tcp", [5432])], {"pg_allowed_cidrs": "{{ app_allow_from }}"}, "PostgreSQL từ repo PGDG chính thức (pg_version, mặc định 17), scram, TLS, chỉ nhận từ app_allow_from."),
+    "postgres": ("svc_postgres", [("tcp", [5432]), ("tcp", [5432, 8008, 2379, 2380], "{{ pg_cluster_ips }}"), ("tcp", [8008, 2381], "{{ pg_monitor_from | default([]) }}")],
+                 {"pg_allowed_cidrs": "{{ app_allow_from }}", "pg_cluster_ips": CLUSTER}, "PostgreSQL từ repo PGDG chính thức (pg_version, mặc định 17), scram, TLS, chỉ nhận từ app_allow_from. Ba máy (--host a,b,c) là một cụm tự chuyển."),
     "rabbitmq": ("svc_rabbitmq", [("tcp", [5672])], {}, "RabbitMQ và Erlang từ repo Team RabbitMQ (khoá ký ghim fingerprint), không guest."),
     "valkey": ("svc_valkey", [("tcp", [6379])], {}, "Valkey (binary chính thức, ghim sha256) có ACL, tài khoản khai ở valkey_users. Cần valkey_version, valkey_sha256."),
     "clickhouse": ("svc_clickhouse", [("tcp", [9000])], {"clickhouse_allowed_cidrs": "{{ app_allow_from }}"}, "ClickHouse từ repo apt chính thức (khoá ký ghim fingerprint). Nâng version bằng clickhouse_pkg_version."),
@@ -41,7 +45,7 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     for name, (role, ports, extra, doc) in SIMPLE.items():
         v = dict(extra)
-        v["app_fw_ports"] = [{"proto": p, "ports": pr} for p, pr in ports]
+        v["app_fw_ports"] = [{"proto": p[0], "ports": p[1], **({"from": p[2]} if len(p) > 2 else {})} for p in ports]
         # kubelet ở profile CIS từ chối chạy nếu sysctl chưa đúng, nên node RKE2 cần os_tuning trước.
         roles = "".join(f"    - {x}\n" for x in (["os_tuning", role] if name == "rke2-node" else [role]))
         vars_yaml = "\n".join(f"    {k}: {y(x)}" for k, x in v.items())

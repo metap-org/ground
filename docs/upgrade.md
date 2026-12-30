@@ -5,6 +5,8 @@ Phần mềm lấy từ nguồn chính thức của hãng: kho apt có khoá ký
 | Thành phần | Biến | Nâng nhỏ | Nâng lớn | Quay lại |
 |---|---|---|---|---|
 | PostgreSQL | `pg_version`, `pg_pkg_version` | Đặt `pg_pkg_version`, chạy lại | Role từ chối. Làm tay: cài bản mới bên cạnh, `pg_upgradecluster`, kiểm, xoá cụm cũ | Nhỏ: đặt version cũ. Lớn: giữ cụm cũ tới khi chắc chắn |
+| PostgreSQL trong cụm | `pg_pkg_version`, `pg_patroni_pkg_version` | Đặt biến, chạy lại: gói mới được cài mà **chưa** khởi động lại gì. Rồi từng máy phụ: `systemctl restart patroni`, đợi `patronictl list` thấy `streaming`. Cuối cùng `patronictl switchover` và làm máy chính cũ | Dựng cụm mới, `pg_dump`, đổi địa chỉ | Đặt version cũ, làm lại như trên |
+| etcd | `etcd_version`, `etcd_sha256_by_arch` | Đổi biến, chạy lại: role làm từng máy một | Từng dòng một (3.6 → 3.7), đọc hướng dẫn của etcd | Trong cùng dòng: đặt version cũ |
 | RabbitMQ và Erlang | `rabbitmq_pkg_version`, `erlang_pkg_version` | Đặt cả hai theo [bảng tương thích](https://www.rabbitmq.com/docs/which-erlang); version của Erlang có `1:` ở đầu | Theo hướng dẫn của RabbitMQ, có thể phải bật feature flag trước | Đặt version cũ |
 | ClickHouse | `clickhouse_channel`, `clickhouse_pkg_version` | Một version cho cả ba gói | Theo hướng dẫn của ClickHouse | Đặt version cũ |
 | Valkey | `valkey_version`, `valkey_sha256` | Đổi hai biến; bản mới ở thư mục riêng, đổi symlink `current` | Như nâng nhỏ | Trỏ `current` về thư mục cũ, khởi động lại |

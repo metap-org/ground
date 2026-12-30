@@ -1,0 +1,16 @@
+---
+# etcd: nơi các máy của một cụm bầu máy chính. Cần 3 hoặc 5 máy; hơn một nửa phải sống. Mọi kết nối cần chứng chỉ của cụm.
+etcd_ips: []                 # địa chỉ của mọi máy trong cụm, giống nhau ở mọi máy
+etcd_ip: "{{ app_listen_ip }}"
+etcd_cluster_name: etcd      # cũng là tên thư mục CA ở máy điều khiển
+etcd_pki_sans: []
+etcd_version: 3.6.18
+etcd_arch: "{{ {'x86_64': 'amd64', 'aarch64': 'arm64'}[ansible_facts['architecture']] }}"
+etcd_sha256_by_arch:
+  amd64: 3482439e0971c6f538b477356fc86825c3a792d2a8d5e67b15550b552e35f3cb
+  arm64: 99804bec39d07ab315e28e37c0428d6da995908d81b8a21a5cfd91b2f3a5c577
+etcd_sha256: "{{ etcd_sha256_by_arch[etcd_arch] }}"
+etcd_url: "{{ (mirror_base ~ '/artifacts/etcd') if mirror_base | default('') | length > 0 else 'https://github.com/etcd-io/etcd/releases/download/v' ~ etcd_version }}/etcd-v{{ etcd_version }}-linux-{{ etcd_arch }}.tar.gz"
+etcd_home: /opt/etcd
+etcd_data: /var/lib/etcd
+etcd_metrics_port: 2381      # HTTP không khoá, chỉ có số đo và /health: giới hạn bằng tường lửa

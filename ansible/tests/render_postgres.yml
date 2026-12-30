@@ -1,0 +1,29 @@
+---
+# Dựng cấu hình của một cụm PostgreSQL mà không cần máy: tools/test_roles.py đọc kết quả.
+- hosts: localhost
+  gather_facts: false
+  become: false
+  vars_files: [../roles/svc_postgres/defaults/main.yml, ../roles/svc_postgres/vars/main.yml]
+  vars:
+    ansible_managed: "Quản lý bởi Ansible"
+    app_secret_dir: "{{ outdir }}/secrets"
+    app_listen_ip: 10.0.0.1
+    app_fw_interfaces: []
+  tasks:
+    - name: Dựng template
+      ansible.builtin.template:
+        src: "../roles/{{ item }}.j2"
+        dest: "{{ outdir }}/{{ item | basename }}"
+        mode: "0600"
+      loop:
+        - svc_postgres/templates/patroni.yml
+        - svc_postgres/templates/patroni-dcs.yml
+        - svc_postgres/templates/pgbackrest.conf
+        - svc_postgres/templates/ground.conf
+        - svc_postgres/templates/vip-manager.yml
+        - svc_postgres/templates/ground-pg-backup
+        - svc_postgres/templates/ground-pg-restore
+        - svc_postgres/templates/ground-pg-rejoin
+        - svc_postgres/templates/ground-pg-backup-check
+        - svc_postgres/templates/ground-pg-backup-try
+        - app_firewall/templates/app.nft

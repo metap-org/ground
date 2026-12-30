@@ -4,3 +4,16 @@
     name: "postgresql@{{ pg_version }}-main"
     state: restarted
   listen: restart postgres
+
+- name: Reload patroni
+  ansible.builtin.systemd:
+    name: patroni
+    state: reloaded
+  listen: reload patroni
+
+- name: Restart vip-manager
+  ansible.builtin.systemd:
+    name: vip-manager
+    state: restarted
+    daemon_reload: true
+  listen: restart vip-manager

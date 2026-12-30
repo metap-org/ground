@@ -34,6 +34,7 @@ def inventory(profile, out):
         L += [f"[role_{r.replace('-', '_')}]", *hosts, ""]
     L += ["[all:vars]", f"ground_profile={prof['profile']}"]
     L += [f"{var}={ip(first(prof, role))}" for var, role in SHARED]
+    L += [f"ground_vip_{role.replace('-', '_')}={ip}" for role, _, ip in g.vips(zones, prof).values()]
     out = Path(out)
     hv = out / "host_vars"; hv.mkdir(parents=True, exist_ok=True)
     (out / "inventory.ini").write_text("\n".join(L) + "\n")

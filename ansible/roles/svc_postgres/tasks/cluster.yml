@@ -1,0 +1,154 @@
+---
+# Ba máy: etcd bầu máy chính, Patroni chạy PostgreSQL, vip-manager giữ địa chỉ ảo ở máy chính.
+- name: Địa chỉ ảo không trùng máy nào
+  ansible.builtin.assert:
+    that: pg_vip not in pg_cluster_ips
+    quiet: true
+
+- name: etcd
+  ansible.builtin.include_role:
+    name: svc_etcd
+  vars:
+    etcd_ips: "{{ pg_cluster_ips }}"
+    etcd_ip: "{{ app_listen_ip }}"
+    etcd_cluster_name: "{{ pg_cluster_name }}"
+    etcd_pki_sans: "{{ pg_sans }}"
+
+- name: Chứng chỉ của máy cho PostgreSQL và Patroni
+  ansible.builtin.include_role:
+    name: cluster_pki
+  vars:
+    pki_name: "{{ pg_cluster_name }}"
+    pki_ip: "{{ app_listen_ip }}"
+    pki_sans: "{{ pg_sans }}"
+    pki_dest: /etc/patroni/pki
+    pki_owner: postgres
+    pki_notify: reload patroni
+
+- name: Thư mục dữ liệu và WAL
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: postgres
+    group: postgres
+    mode: "0700"
+  loop: "{{ [pg_data] + ([pg_wal] if pg_wal | length > 0 else []) }}"
+
+- name: Cấu hình của Patroni
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: postgres
+    group: postgres
+    mode: "0600"
+  loop:
+    - { src: patroni.yml.j2, dest: /etc/patroni/config.yml }
+    - { src: patroni-dcs.yml.j2, dest: /etc/patroni/ground-dcs.yml }
+  loop_control: { label: "{{ item.dest }}" }
+  no_log: true
+  notify: reload patroni
+
+- name: Lệnh bỏ dữ liệu của một máy và chép lại
+  ansible.builtin.template:
+    src: ground-pg-rejoin.j2
+    dest: /usr/local/sbin/ground-pg-rejoin
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Thư mục drop-in của Patroni
+  ansible.builtin.file:
+    path: /etc/systemd/system/patroni.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Drop-in của Patroni (watchdog, thời gian dừng)
+  ansible.builtin.template:
+    src: patroni-dropin.conf.j2
+    dest: /etc/systemd/system/patroni.service.d/10-ground.conf
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Chạy Patroni
+  ansible.builtin.systemd:
+    name: patroni
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Đọc lại cấu hình
+  ansible.builtin.meta: flush_handlers
+
+- name: Có máy chính
+  ansible.builtin.command: patronictl -c /etc/patroni/config.yml list -f json
+  register: pg_leader_list
+  changed_when: false
+  retries: 60
+  delay: 3
+  until: >-
+    pg_leader_list.rc == 0 and
+    (pg_leader_list.stdout | from_json | selectattr('Role', 'equalto', 'Leader') | selectattr('State', 'equalto', 'running') | list | length) == 1
+
+# Trước khi đợi các máy phụ: một cấu hình sai có thể chính là cái giữ chúng lại.
+- name: Phần cấu hình chung của cụm
+  ansible.builtin.command: patronictl -c /etc/patroni/config.yml edit-config --replace /etc/patroni/ground-dcs.yml --force
+  register: pg_dcs
+  changed_when: "'Not changed' not in pg_dcs.stdout"
+  run_once: true
+
+- name: Các máy kia chép theo
+  ansible.builtin.command: patronictl -c /etc/patroni/config.yml list -f json
+  register: pg_cluster_list
+  changed_when: false
+  retries: 60
+  delay: 5
+  until: >-
+    pg_cluster_list.rc == 0 and
+    (pg_cluster_list.stdout | from_json | selectattr('Role', 'equalto', 'Leader') | selectattr('State', 'equalto', 'running') | list | length) == 1 and
+    (pg_cluster_list.stdout | from_json | selectattr('State', 'equalto', 'streaming') | list | length) == (pg_cluster_ips | length) - 1
+
+- name: Cấu hình cần khởi động lại PostgreSQL thì nói, không tự làm
+  ansible.builtin.command: patronictl -c /etc/patroni/config.yml list -f json
+  register: pg_pending
+  changed_when: false
+  run_once: true
+
+- name: Còn chờ khởi động lại
+  ansible.builtin.debug:
+    msg: "Có cấu hình chỉ có tác dụng sau khi khởi động lại. Lúc vắng: patronictl -c /etc/patroni/config.yml restart {{ pg_cluster_name }} --pending"
+  when: "'Pending restart' in pg_pending.stdout"
+  run_once: true
+
+- name: Cấu hình địa chỉ ảo
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - { src: vip-manager.yml.j2, dest: /etc/patroni/vip-manager.yml }
+    - { src: vip-manager.service.j2, dest: /etc/systemd/system/vip-manager.service }
+  loop_control: { label: "{{ item.dest }}" }
+  when: pg_vip | length > 0
+  notify: restart vip-manager
+
+- name: Sandbox của vip-manager
+  ansible.builtin.include_role:
+    name: hardened_unit
+  vars:
+    hu_unit: vip-manager
+    hu_capabilities: [CAP_NET_ADMIN, CAP_NET_RAW]
+    hu_extra: |
+      RestrictAddressFamilies=AF_PACKET
+  when: pg_vip | length > 0
+
+- name: Địa chỉ ảo ở máy chính
+  ansible.builtin.systemd:
+    name: vip-manager
+    enabled: "{{ pg_vip | length > 0 }}"
+    state: "{{ 'started' if pg_vip | length > 0 else 'stopped' }}"
+    daemon_reload: true

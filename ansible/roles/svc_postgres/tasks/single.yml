@@ -1,0 +1,33 @@
+---
+# Một máy đứng riêng: cụm của gói Debian.
+- name: Cụm mới trên đĩa dữ liệu và đĩa WAL riêng (chỉ khi đặt pg_wal; mặc định dùng cụm của gói)
+  ansible.builtin.shell: |
+    set -e
+    pg_dropcluster --stop {{ pg_version }} main || true
+    install -d -o postgres -g postgres -m 0700 {{ pg_data | dirname }}/ {{ pg_wal | dirname }}/
+    pg_createcluster {{ pg_version }} main -d {{ pg_data }} --start -- --waldir={{ pg_wal }} --data-checksums
+  args:
+    creates: "{{ pg_data }}/PG_VERSION"
+    executable: /bin/bash
+  when: pg_wal | length > 0
+
+- name: Cấu hình (nghe trên IP của máy, TLS, scram, ghi log kết nối)
+  ansible.builtin.template:
+    src: ground.conf.j2
+    dest: "/etc/postgresql/{{ pg_version }}/main/conf.d/90-ground.conf"
+    mode: "0644"
+    owner: postgres
+    group: postgres
+  notify: restart postgres
+
+- name: pg_hba chỉ từ pg_allowed_cidrs, bắt buộc TLS
+  ansible.builtin.template:
+    src: pg_hba.conf.j2
+    dest: "/etc/postgresql/{{ pg_version }}/main/pg_hba.conf"
+    mode: "0640"
+    owner: postgres
+    group: postgres
+  notify: restart postgres
+
+- name: Áp dụng cấu hình trước khi tạo tài khoản
+  ansible.builtin.meta: flush_handlers

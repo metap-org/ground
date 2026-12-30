@@ -3,4 +3,4 @@
 app_allow_from: []     # CIDR được tới ứng dụng; rỗng nghĩa là không đụng firewall
 app_ssh_from: []       # CIDR được SSH; bắt buộc khi bật, để không tự khoá
 app_fw_interfaces: []  # giao diện được vào hết, ví dụ mạng pod: [cni0, flannel.1]
-app_fw_ports: []       # do playbook của từng ứng dụng đặt: [{proto: tcp, ports: [5432]}]
+app_fw_ports: []       # do playbook của từng ứng dụng đặt: [{proto: tcp, ports: [5432]}]. Thêm from: [CIDR] khi cổng đó không cho app_allow_from

@@ -1,0 +1,9 @@
+---
+# Chứng chỉ TLS cho các máy của một cụm, ký bởi CA riêng của cụm đó. CA và khoá nằm ở máy điều khiển, cùng chỗ với mật khẩu.
+# Bắt buộc: pki_name, pki_dest, pki_owner.
+pki_ip: "{{ app_listen_ip }}"
+pki_sans: []            # tên hoặc địa chỉ thêm vào chứng chỉ, ví dụ địa chỉ ảo: ["IP:10.0.1.10", "DNS:db.lan"]
+pki_dir: "{{ app_secret_dir }}/{{ pki_name }}/pki"
+pki_days: 825
+pki_renew_before_days: 60   # chạy lại role trong khoảng này thì chứng chỉ được ký lại
+pki_notify: []             # handler của role gọi, khi chứng chỉ đổi

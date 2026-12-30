@@ -1,0 +1,19 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Địa chỉ ảo của PostgreSQL, luôn ở máy chính
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+# Đọc được khoá của cụm; quyền đổi địa chỉ đến từ hardened_unit.
+User=postgres
+Group=postgres
+ExecStart=/usr/bin/vip-manager --config /etc/patroni/vip-manager.yml
+# Chương trình chết thì địa chỉ vẫn còn trên card mạng: gỡ nó đi.
+ExecStopPost=-/sbin/ip address del {{ pg_vip }}/{{ pg_vip_prefix }} dev {{ pg_vip_interface }}
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

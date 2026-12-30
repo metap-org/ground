@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 # Cài MỘT ứng dụng lên MỘT máy bất kỳ, không cần inventory hay vùng mạng.
 #   ground list
-#   ground <app> --host <ip|local> [--user U] [--key ~/.ssh/id] [--harden] [--check] [-e k=v | -e @tệp.yml]...
+#   ground <app> --host <ip|ip,ip,ip|local> [--user U] [--key ~/.ssh/id] [--harden] [--check] [-e k=v | -e @tệp.yml]...
 # Ví dụ:
 #   ground postgres --host 10.0.1.5 --harden -e 'app_allow_from=["10.0.2.0/24"]' -e 'app_ssh_from=["10.0.9.5/32"]'
 #   ground egress --host local
+#   ground postgres --host 10.0.1.5,10.0.1.6,10.0.1.7 -e pg_vip=10.0.1.10      ba máy là một cụm
 # Mật khẩu tự sinh lần đầu, lưu ở ~/.ground/secrets/<host>/ (máy chạy lệnh này) và dùng lại các lần sau.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ANS="$ROOT/ansible"
 
-usage() { sed -n '2,10p' "$0"; exit 2; }
+usage() { sed -n '2,11p' "$0"; exit 2; }
 [ $# -ge 1 ] || usage
 if [ "$1" = list ]; then
   for f in "$ANS"/apps/*.yml; do printf '%-20s %s\n' "$(basename "$f" .yml)" "$(sed -n '2p' "$f" | sed 's/^# //')"; done

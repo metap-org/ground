@@ -1,0 +1,35 @@
+#!/bin/bash
+# {{ ansible_managed }}
+# Phục hồi bản mới nhất vào một thư mục tạm, mở lên, đọc, rồi xoá. Không đụng tới PostgreSQL đang chạy.
+# Trong cụm chỉ một máy phụ làm.
+set -euo pipefail
+S={{ pg_cluster_name }} T={{ pg_backup_try_dir }} B={{ pg_bin }} OUT={{ pg_backup_measures }}/ground-pg-backup-try.prom
+pg() { runuser -u postgres -- "$@"; }
+{% if pg_clustered %}
+me=$(patronictl -c /etc/patroni/config.yml list -f json | python3 -Ic 'import json,sys; r=sorted(x["Member"] for x in json.load(sys.stdin) if x["Role"]!="Leader"); print(r[0] if r else "")')
+[ "$me" = {{ pg_member }} ] || { echo "máy khác thử"; exit 0; }
+{% endif %}
+clean() { pg $B/pg_ctl stop -D $T/data -m immediate >/dev/null 2>&1 || true; rm -rf {{ pg_backup_try_dir }}; }
+trap clean EXIT; clean
+need=$(pg pgbackrest --stanza=$S --output=json info | python3 -Ic 'import json,sys; print(json.load(sys.stdin)[0]["backup"][-1]["info"]["size"]*12//10)')
+free=$(df --output=avail -B1 "$(dirname $T)" | tail -1)
+[ "$free" -gt "$need" ] || { echo "cần $need byte trống ở $(dirname $T), chỉ có $free"; exit 1; }
+install -d -o postgres -g postgres -m 0700 $T $T/data $T/sock
+echo 'local all postgres peer' >$T/hba; chown postgres $T/hba
+start=$(date +%s)
+# Không gửi WAL từ bản thử, và mở ở một socket riêng.
+pg pgbackrest --stanza=$S --pg1-path=$T/data --archive-mode=off --type=default restore
+# Máy đứng riêng có cấu hình ở /etc nên bản sao lưu không có. hot_standby=off: không cần đủ số kết nối như máy thật.
+[ -e $T/data/postgresql.conf ] || pg touch $T/data/postgresql.conf
+pg $B/pg_ctl start -D $T/data -w -t 86400 -l $T/log -o "-c listen_addresses='' -c unix_socket_directories=$T/sock -c port=5433 -c archive_mode=off -c shared_buffers=128MB -c huge_pages=off -c hot_standby=off -c ssl=off -c hba_file=$T/hba" >/dev/null 2>&1 || { tail -20 $T/log; exit 1; }
+until [ "$(pg psql -h $T/sock -p 5433 -XAtc 'select pg_is_in_recovery()')" = f ]; do sleep 1; done
+# Đọc hết mọi bảng, để một trang hỏng cũng lộ ra (có checksum).
+for d in $(pg psql -h $T/sock -p 5433 -XAtc "select datname from pg_database where datallowconn"); do
+  pg $B/pg_dump -h $T/sock -p 5433 "$d" >/dev/null
+done
+{ echo "# TYPE backup_restored_timestamp_seconds gauge"
+  echo "backup_restored_timestamp_seconds{what=\"postgres\",name=\"{{ pg_cluster_name if pg_clustered else inventory_hostname }}\"} $(date +%s)"
+  echo "# TYPE backup_restore_seconds gauge"
+  echo "backup_restore_seconds{what=\"postgres\",name=\"{{ pg_cluster_name if pg_clustered else inventory_hostname }}\"} $(( $(date +%s) - start ))"; } >$OUT.new
+chmod 0644 $OUT.new; mv $OUT.new $OUT
+echo "phục hồi được, $(( $(date +%s) - start )) giây"

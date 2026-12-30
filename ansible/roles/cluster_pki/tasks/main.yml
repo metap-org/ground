@@ -1,0 +1,49 @@
+---
+- name: CA riêng của cụm (một lần, ở máy điều khiển)
+  ansible.builtin.shell: |
+    set -e; umask 077
+    mkdir -p "{{ pki_dir }}"; cd "{{ pki_dir }}"
+    openssl ecparam -name prime256v1 -genkey -noout -out ca.key
+    openssl req -x509 -new -key ca.key -sha256 -days 3650 -subj "/CN={{ pki_name }} CA" -out ca.crt.new
+    mv ca.crt.new ca.crt
+  args:
+    creates: "{{ pki_dir }}/ca.crt"
+  delegate_to: localhost
+  become: false
+  run_once: true
+
+- name: Chứng chỉ của máy này
+  ansible.builtin.command:
+    argv:
+      - "{{ role_path }}/files/node-cert.sh"
+      - "{{ pki_dir }}"
+      - "{{ inventory_hostname }}"
+      - "{{ (['IP:' ~ pki_ip, 'IP:127.0.0.1', 'DNS:localhost'] + pki_sans) | join(',') }}"
+      - "{{ pki_days }}"
+      - "{{ pki_renew_before_days }}"
+  delegate_to: localhost
+  become: false
+  register: pki_signed
+  changed_when: "'CHANGED' in pki_signed.stdout"
+
+- name: Thư mục chứng chỉ
+  ansible.builtin.file:
+    path: "{{ pki_dest }}"
+    state: directory
+    owner: root
+    group: "{{ pki_owner }}"
+    mode: "0750"
+
+- name: Đưa chứng chỉ và khoá vào máy
+  ansible.builtin.copy:
+    src: "{{ pki_dir }}/{{ item.src }}"
+    dest: "{{ pki_dest }}/{{ item.dest }}"
+    owner: "{{ pki_owner }}"
+    group: "{{ pki_owner }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { src: ca.crt, dest: ca.crt, mode: "0644" }
+    - { src: "{{ inventory_hostname }}.crt", dest: node.crt, mode: "0644" }
+    - { src: "{{ inventory_hostname }}.key", dest: node.key, mode: "0600" }
+  loop_control: { label: "{{ item.dest }}" }
+  notify: "{{ pki_notify }}"

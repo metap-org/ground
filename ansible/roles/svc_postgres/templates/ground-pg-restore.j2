@@ -1,0 +1,39 @@
+#!/bin/bash
+# {{ ansible_managed }}
+# Quay PostgreSQL về một thời điểm từ bản sao lưu. GHI ĐÈ dữ liệu đang có. Chạy bằng root trên MỘT máy.
+#   ground-pg-restore latest --yes
+#   ground-pg-restore '2026-12-30 14:05:00+07' --yes
+# Trong cụm: dừng Patroni ở mọi máy trước (systemctl stop patroni). Xem docs/ha-postgres.md.
+set -euo pipefail
+S={{ pg_cluster_name }} D={{ pg_data }} V={{ pg_version }}
+[ $# = 2 ] && [ "$2" = --yes ] || { sed -n '3,6p' "$0"; exit 2; }
+if [ "$1" = latest ]; then how=(--type=default); else how=(--type=time "--target=$1" --target-action=promote); fi
+pg() { runuser -u postgres -- "$@"; }
+{% if pg_clustered %}
+{% for i in pg_cluster_ips %}
+if curl -s -m 3 --cacert /etc/patroni/pki/ca.crt https://{{ i }}:8008/patroni >/dev/null; then echo "Patroni còn chạy ở {{ i }}: systemctl stop patroni ở cả ba máy trước"; exit 1; fi
+{% endfor %}
+{% else %}
+systemctl stop "postgresql@$V-main"
+{% endif %}
+if [ -e "$D/postmaster.pid" ] && pg {{ pg_bin }}/pg_ctl status -D "$D" >/dev/null; then echo "PostgreSQL còn chạy ở $D"; exit 1; fi
+install -d -o postgres -g postgres -m 0700 "$D"
+{% if pg_wal | length > 0 %}
+install -d -o postgres -g postgres -m 0700 {{ pg_wal }}
+pg pgbackrest --stanza=$S --delta "${how[@]}" --link-map=pg_wal={{ pg_wal }} restore
+{% else %}
+pg pgbackrest --stanza=$S --delta "${how[@]}" restore
+{% endif %}
+{% if pg_clustered %}
+# Chạy tới thời điểm đó, chưa cho ai vào, rồi giao lại cho Patroni. Bản sao lưu nhớ đường dẫn của máy cũ, có thể khác $D.
+pg {{ pg_bin }}/pg_ctl start -D "$D" -w -t 86400 -l /var/log/postgresql/restore.log -o "-c listen_addresses='' -c hba_file=$D/pg_hba.conf -c ident_file=$D/pg_ident.conf"
+until [ "$(pg psql -XAtc 'select pg_is_in_recovery()')" = f ]; do sleep 1; done
+pg {{ pg_bin }}/pg_ctl stop -D "$D" -w -m fast
+for k in initialize leader sync status history failover failsafe members/; do ground-etcdctl del --prefix {{ pg_etcd_prefix }}/$k >/dev/null; done
+systemctl start patroni
+echo "Xong ở máy này. Khi 'patronictl list' cho thấy nó là Leader: chạy ground-pg-rejoin --yes ở từng máy kia, rồi systemctl start ground-pg-backup ở máy này."
+{% else %}
+systemctl start "postgresql@$V-main"
+until [ "$(pg psql -XAtc 'select pg_is_in_recovery()')" = f ]; do sleep 1; done
+echo "Xong. Làm ngay một bản sao lưu mới: systemctl start --no-block ground-pg-backup"
+{% endif %}

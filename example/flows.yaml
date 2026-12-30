@@ -15,6 +15,8 @@ flows:
   - { id: K03, src: "zone:app", dst: "zone:app", proto: udp, ports: [8472], enforce: host }
   # etcd giữa các server, chỉ có khi cụm có nhiều server.
   - { id: K04, src: "role:k8s-cp", dst: "role:k8s-cp", proto: tcp, ports: [2379, 2380], enforce: host, profiles: [large] }
+  # Ba máy PostgreSQL là một cụm: chép dữ liệu, Patroni, etcd.
+  - { id: P01, src: "role:postgres", dst: "role:postgres", proto: tcp, ports: [5432, 8008, 2379, 2380], enforce: host, profiles: [large] }
 
 # Lưu lượng của pod vào node bằng giao diện CNI, không bằng địa chỉ của node.
 host_interfaces:

@@ -1,0 +1,25 @@
+# {{ ansible_managed }}
+[Unit]
+Description=etcd
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+User=etcd
+Group=etcd
+EnvironmentFile=/etc/etcd/etcd.env
+EnvironmentFile=/etc/etcd/join.env
+ExecStart={{ etcd_home }}/current/etcd
+Restart=always
+RestartSec=3
+TimeoutStartSec=120
+LimitNOFILE=65536
+# Trễ của etcd làm cụm tưởng máy đã chết.
+Nice=-10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=0
+
+[Install]
+WantedBy=multi-user.target

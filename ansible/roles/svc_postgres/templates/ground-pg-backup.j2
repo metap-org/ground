@@ -1,0 +1,12 @@
+#!/bin/bash
+# {{ ansible_managed }}
+# Sao lưu, chạy bằng người dùng postgres. Trong cụm chỉ máy chính làm, máy phụ thoát ngay.
+#   ground-pg-backup [full|diff]      mặc định: chủ nhật full, ngày khác diff
+set -euo pipefail
+S={{ pg_cluster_name }}
+kind="${1:-$([ "$(date +%u)" = 7 ] && echo full || echo diff)}"
+if [ "$(psql -XAtc 'select pg_is_in_recovery()')" = t ]; then echo "máy phụ, không làm gì"; exit 0; fi
+pgbackrest --stanza=$S stanza-create     # đã có thì không đổi gì
+pgbackrest --stanza=$S check             # một đoạn WAL phải tới được S3
+pgbackrest --stanza=$S --type="$kind" backup
+pgbackrest --stanza=$S info

@@ -1,0 +1,17 @@
+---
+- name: Vào cụm đang chạy thay cho máy đã mất
+  ansible.builtin.shell: |
+    set -euo pipefail
+    export ETCDCTL_ENDPOINTS="{{ etcd_other_urls }}"
+    # Không có dữ liệu mà cụm vẫn còn tên: máy đã cài lại. Bỏ tên cũ trước, thêm sau, để số máy cần sống không tăng.
+    old=$(ground-etcdctl member list -w simple | awk -F', ' '$4 == "https://{{ etcd_ip }}:2380" {print $1}')
+    [ -z "$old" ] || ground-etcdctl member remove "$old"
+    ground-etcdctl member add {{ etcd_member }} --peer-urls=https://{{ etcd_ip }}:2380 | sed -n 's/^\(ETCD_INITIAL_CLUSTER[A-Z_]*\|ETCD_INITIAL_ADVERTISE_PEER_URLS\)="\(.*\)"$/\1=\2/p' >/etc/etcd/join.env.new
+    grep -q '^ETCD_INITIAL_CLUSTER_STATE=existing' /etc/etcd/join.env.new
+    chgrp etcd /etc/etcd/join.env.new; chmod 0640 /etc/etcd/join.env.new; mv /etc/etcd/join.env.new /etc/etcd/join.env
+    systemctl daemon-reload
+    systemctl enable --now etcd
+  args:
+    executable: /bin/bash
+  throttle: 1
+  changed_when: true

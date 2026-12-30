@@ -1,0 +1,12 @@
+# {{ ansible_managed }}
+ip: {{ pg_vip }}
+netmask: {{ pg_vip_prefix }}
+interface: {{ pg_vip_interface }}
+trigger-key: {{ pg_etcd_prefix }}/leader
+trigger-value: {{ pg_member }}
+dcs-type: etcd
+dcs-endpoints: [{% for i in pg_cluster_ips %}"https://{{ i }}:2379"{{ '' if loop.last else ', ' }}{% endfor %}]
+etcd-ca-file: /etc/patroni/pki/ca.crt
+etcd-cert-file: /etc/patroni/pki/node.crt
+etcd-key-file: /etc/patroni/pki/node.key
+interval: 1000

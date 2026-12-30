@@ -1,0 +1,12 @@
+# {{ ansible_managed }}
+[Unit]
+Description={{ item.what }}
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User={{ item.user }}
+ExecStart=/usr/local/sbin/{{ item.name }}
+Nice=10
+IOSchedulingClass=idle

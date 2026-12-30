@@ -29,7 +29,7 @@ mirror_repos:
     component: main
     key_url: https://apt.postgresql.org/pub/repos/apt/ACCC4CF8.asc
     key_fingerprint: B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8
-    filter: "postgresql-{{ mirror_pg_version }} | postgresql-client-{{ mirror_pg_version }} | postgresql-common | postgresql-client-common | libpq5"
+    filter: "postgresql-{{ mirror_pg_version }} | postgresql-client-{{ mirror_pg_version }} | postgresql-common | postgresql-client-common | libpq5 | patroni | vip-manager2 | pgbackrest"
   - name: rabbitmq-erlang
     url: "https://deb1.rabbitmq.com/rabbitmq-erlang/ubuntu/{{ ansible_facts['distribution_release'] }}"
     dist: "{{ ansible_facts['distribution_release'] }}"

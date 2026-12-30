@@ -4,4 +4,3 @@ local   all   all                      scram-sha-256
 {% for c in pg_allowed_cidrs %}
 hostssl {{ pg_db }}   {{ pg_user }}   {{ c }}   scram-sha-256
 {% endfor %}
-{# Sao chép: dòng replication thêm khi có node dự phòng #}

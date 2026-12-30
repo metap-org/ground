@@ -1,0 +1,13 @@
+# {{ ansible_managed }}
+[Unit]
+Description={{ item.what }}
+
+[Timer]
+OnCalendar={{ item.at }}
+RandomizedDelaySec=60
+{% if item.name == 'ground-pg-backup' %}
+Persistent=true
+{% endif %}
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,51 @@
+# {{ ansible_managed }}
+scope: {{ pg_cluster_name }}
+namespace: /service/
+name: {{ pg_member }}
+log: { level: INFO }
+restapi:
+  listen: {{ app_listen_ip }}:8008
+  connect_address: {{ app_listen_ip }}:8008
+  certfile: /etc/patroni/pki/node.crt
+  keyfile: /etc/patroni/pki/node.key
+  cafile: /etc/patroni/pki/ca.crt
+  # Đọc trạng thái thì không cần gì; đổi trạng thái cần cả chứng chỉ của cụm lẫn mật khẩu.
+  verify_client: optional
+  authentication: { username: patroni, password: {{ pg_patroni_password | to_json }} }
+ctl: { cacert: /etc/patroni/pki/ca.crt, certfile: /etc/patroni/pki/node.crt, keyfile: /etc/patroni/pki/node.key }
+etcd3:
+  hosts: [{% for i in pg_cluster_ips %}"{{ i }}:2379"{{ '' if loop.last else ', ' }}{% endfor %}]
+  protocol: https
+  cacert: /etc/patroni/pki/ca.crt
+  cert: /etc/patroni/pki/node.crt
+  key: /etc/patroni/pki/node.key
+bootstrap:
+  dcs:
+    {{ lookup('ansible.builtin.template', 'patroni-dcs.yml.j2') | from_yaml | to_nice_yaml(indent=2, width=1000) | indent(4) | trim }}
+  initdb:
+    - encoding: UTF8
+    - locale: C.UTF-8
+    - data-checksums
+{% if pg_wal | length > 0 %}
+    - waldir: {{ pg_wal }}
+{% endif %}
+postgresql:
+  # Địa chỉ ảo tới lui giữa các máy, nên nghe mọi địa chỉ; pg_hba và tường lửa giới hạn ai vào.
+  listen: "{{ '*' if pg_vip | length > 0 else '127.0.0.1,' ~ app_listen_ip }}:5432"
+  connect_address: {{ app_listen_ip }}:5432
+  data_dir: {{ pg_data }}
+  bin_dir: {{ pg_bin }}
+  pgpass: /var/lib/postgresql/.pgpass_patroni
+  use_unix_socket: true
+  parameters: { unix_socket_directories: /var/run/postgresql }
+  authentication:
+    superuser: { username: postgres }
+    replication: { username: ground_replication, password: {{ pg_replication_password | to_json }}, sslmode: verify-full, sslrootcert: /etc/patroni/pki/ca.crt }
+    rewind: { username: ground_rewind, password: {{ pg_rewind_password | to_json }}, sslmode: verify-full, sslrootcert: /etc/patroni/pki/ca.crt }
+  basebackup:
+    - checkpoint: fast
+{% if pg_wal | length > 0 %}
+    - waldir: {{ pg_wal }}
+{% endif %}
+# Patroni treo thì kernel khởi động lại máy, để không còn hai máy chính. Không có /dev/watchdog thì bỏ qua.
+watchdog: { mode: automatic, device: /dev/watchdog, safety_margin: 5 }

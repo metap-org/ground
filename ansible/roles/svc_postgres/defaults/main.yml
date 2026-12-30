@@ -10,10 +10,45 @@ pg_wal: ""
 pg_db: app
 pg_user: app
 # Mật khẩu lấy từ ground_secrets.postgres_password nếu có, không thì tự sinh và lưu ở app_secret_dir trên máy điều khiển.
-pg_password: "{{ ground_secrets.postgres_password if 'postgres_password' in (ground_secrets | default({})) else lookup('ansible.builtin.password', app_secret_dir ~ '/' ~ inventory_hostname ~ '/postgres_password length=24 chars=ascii_letters,digits') }}"
+pg_password: "{{ ground_secrets.postgres_password if 'postgres_password' in (ground_secrets | default({})) else lookup('ansible.builtin.password', app_secret_dir ~ '/' ~ pg_secret_name ~ '/postgres_password length=24 chars=ascii_letters,digits') }}"
 pg_allowed_cidrs: []        # CIDR được đăng nhập từ xa (TLS, scram); rỗng: chỉ từ chính máy này
 # Bộ nhớ. os_tuning dành hugepage cho 512MB: đổi pg_shared_buffers thì đổi cả vm.nr_hugepages.
 pg_shared_buffers: 512MB
 pg_effective_cache_size: 2GB
 pg_max_connections: 200
 pg_settings: {}             # tham số khác của postgresql.conf, ví dụ {work_mem: 16MB}
+pg_monitor_from: []         # CIDR được đọc số đo của Patroni (8008) và etcd (2381), khi dùng firewall riêng
+
+# --- Cụm: ba máy, tự chuyển khi một máy chết (docs/ha-postgres.md). Rỗng: một máy đứng riêng.
+pg_cluster_ips: []          # địa chỉ của cả ba máy, giống nhau ở mọi máy
+pg_cluster_name: pg-main    # tên cụm; cũng là thư mục mật khẩu và CA ở máy điều khiển
+pg_vip: ""                  # địa chỉ ảo luôn ở máy chính, cùng dải mạng với ba máy. Rỗng: ứng dụng khai cả ba địa chỉ
+pg_vip_prefix: 24
+pg_vip_interface: "{{ ansible_facts.default_ipv4.interface | default('eth0') }}"
+# quorum: COMMIT xong khi thêm một máy bất kỳ đã ghi, nên mất máy chính không mất giao dịch nào. "off": nhanh hơn, có thể mất vài giao dịch cuối.
+pg_synchronous_mode: quorum
+pg_failover_ttl: 30         # giây; máy chính im lâu hơn thì máy khác lên thay. Từ 20
+pg_patroni_pkg_version: "4.1.*"
+pg_replication_password: "{{ lookup('ansible.builtin.password', app_secret_dir ~ '/' ~ pg_secret_name ~ '/postgres_replication length=32 chars=ascii_letters,digits') }}"
+pg_rewind_password: "{{ lookup('ansible.builtin.password', app_secret_dir ~ '/' ~ pg_secret_name ~ '/postgres_rewind length=32 chars=ascii_letters,digits') }}"
+pg_patroni_password: "{{ lookup('ansible.builtin.password', app_secret_dir ~ '/' ~ pg_secret_name ~ '/patroni_api length=32 chars=ascii_letters,digits') }}"
+
+# --- Sao lưu bằng pgBackRest vào một S3, cho một máy hay cả cụm (docs/backup.md).
+# Rỗng: không sao lưu, không giám sát sao lưu, không cảnh báo. Hợp cho dev và staging.
+pg_backup_bucket: ""
+pg_backup_required: false   # production đặt true: role dừng nếu quên khai pg_backup_bucket
+pg_backup_endpoint: ""      # ví dụ s3.eu-central-1.amazonaws.com, hoặc s3.lan:8443. Phải là HTTPS
+pg_backup_region: us-east-1
+pg_backup_key: ""
+pg_backup_secret: ""
+pg_backup_uri_style: path   # path cho SeaweedFS, MinIO; host cho AWS
+pg_backup_ca: ""            # nội dung PEM của CA, khi S3 dùng CA riêng
+pg_backup_time: "01:30"     # hằng ngày; chủ nhật là bản đủ, ngày khác là phần thay đổi. WAL gửi liên tục
+pg_backup_keep_full: 2      # số bản đủ giữ lại, tức khoảng số tuần có thể quay về
+# Mã hoá trước khi gửi. MẤT KHOÁ NÀY LÀ MẤT MỌI BẢN SAO LƯU: giữ một bản ở nơi khác.
+pg_backup_passphrase: "{{ lookup('ansible.builtin.password', app_secret_dir ~ '/' ~ pg_secret_name ~ '/postgres_backup length=48 chars=ascii_letters,digits') }}"
+# Thử phục hồi bản mới nhất vào thư mục tạm, đọc được rồi xoá. Cần đĩa trống bằng cả cơ sở dữ liệu. Ví dụ "Sun 04:00"; rỗng: không thử.
+pg_backup_try: ""
+pg_backup_try_dir: "{{ pg_data | dirname }}/ground-restore-try"
+# Số đo của sao lưu, node-exporter đọc ở đây (--collector.textfile.directory; mặc định của gói Ubuntu).
+pg_backup_measures: /var/lib/prometheus/node-exporter

@@ -9,6 +9,26 @@
     vendor_repo_uris: [https://apt.postgresql.org/pub/repos/apt]
     vendor_repo_suites: ["{{ ansible_facts['distribution_release'] }}-pgdg"]
 
+- name: Production phải có sao lưu
+  ansible.builtin.assert:
+    that: pg_backed_up or not (pg_backup_required | bool)
+    fail_msg: "pg_backup_required là true mà pg_backup_bucket rỗng."
+    quiet: true
+
+- name: Trạng thái đang có trên máy
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: [/etc/patroni/config.yml, "{{ pg_data }}/PG_VERSION"]
+  register: pg_there
+
+- name: Không tự đổi giữa một máy và cụm
+  ansible.builtin.assert:
+    that:
+      - pg_clustered or not pg_there.results[0].stat.exists
+      - not pg_clustered or pg_there.results[0].stat.exists or not pg_there.results[1].stat.exists
+    fail_msg: "Máy này đang có PostgreSQL {{ 'của một cụm, mà pg_cluster_ips rỗng' if not pg_clustered else 'đứng riêng ở ' ~ pg_data }}. Dữ liệu không bị đụng. Cách chuyển: docs/ha-postgres.md."
+    quiet: true
+
 - name: Cụm PostgreSQL đang có (để chặn nâng version lớn ngầm)
   ansible.builtin.command: pg_lsclusters --no-header
   register: pg_existing
@@ -23,64 +43,62 @@
     fail_msg: "Đang có cụm PostgreSQL khác version {{ pg_version }}: {{ pg_existing.stdout }}. Nâng version lớn làm theo docs/upgrade.md, không đổi pg_version trực tiếp."
     quiet: true
 
+- name: Phần chung của các gói PostgreSQL, trước khi gói chính tự tạo một PostgreSQL đứng riêng
+  ansible.builtin.apt:
+    name: postgresql-common
+    state: present
+    update_cache: true
+  when: pg_clustered
+
+- name: Gói không tự tạo một PostgreSQL đứng riêng
+  ansible.builtin.lineinfile:
+    path: /etc/postgresql-common/createcluster.conf
+    regexp: '^#?create_main_cluster\s*='
+    line: create_main_cluster = false
+  when: pg_clustered
+
 - name: Bỏ hold để cài hoặc nâng
   ansible.builtin.dpkg_selections:
     name: "{{ item }}"
     selection: install
-  loop: ["postgresql-{{ pg_version }}", "postgresql-client-{{ pg_version }}"]
+  loop: "{{ pg_held }}"
   failed_when: false
   changed_when: false   # bỏ rồi giữ lại ở mỗi lần chạy
 
 - name: Gói PostgreSQL (version nhỏ ghim nếu có pg_pkg_version)
   ansible.builtin.apt:
-    name:
-      - "postgresql-{{ pg_version }}{{ ('=' ~ pg_pkg_version) if pg_pkg_version | length > 0 else '' }}"
-      - "postgresql-client-{{ pg_version }}{{ ('=' ~ pg_pkg_version) if pg_pkg_version | length > 0 else '' }}"
-      - python3-psycopg2
-      - ssl-cert
-      - acl                # Ansible cần để chạy lệnh bằng người dùng postgres
+    name: "{{ pg_packages + (pg_packages_cluster if pg_clustered else []) + (['pgbackrest'] if pg_backed_up else []) }}"
     state: present
     update_cache: true
     allow_downgrade: true
+    # Trong cụm, gói mới không tự khởi động lại gì: ba máy cùng làm là mất cụm. Xem docs/upgrade.md.
+    policy_rc_d: "{{ 101 if pg_clustered else omit }}"
 
 - name: Giữ gói PostgreSQL (nâng chỉ khi đổi biến, không do apt upgrade hay vá tự động)
   ansible.builtin.dpkg_selections:
     name: "{{ item }}"
     selection: hold
-  loop: ["postgresql-{{ pg_version }}", "postgresql-client-{{ pg_version }}"]
+  loop: "{{ pg_held }}"
   changed_when: false
 
-- name: Cụm mới trên đĩa dữ liệu và đĩa WAL riêng (chỉ khi đặt pg_wal; mặc định dùng cụm của gói)
-  ansible.builtin.shell: |
-    set -e
-    pg_dropcluster --stop {{ pg_version }} main || true
-    install -d -o postgres -g postgres -m 0700 {{ pg_data | dirname }}/ {{ pg_wal | dirname }}/
-    pg_createcluster {{ pg_version }} main -d {{ pg_data }} --start -- --waldir={{ pg_wal }} --data-checksums
-  args:
-    creates: "{{ pg_data }}/PG_VERSION"
-    executable: /bin/bash
-  when: pg_wal | length > 0
+- name: Sao lưu vào S3
+  ansible.builtin.include_tasks: backup.yml
+  when: pg_backed_up
 
-- name: Cấu hình (nghe trên IP của máy, TLS, scram, ghi log kết nối)
-  ansible.builtin.template:
-    src: ground.conf.j2
-    dest: "/etc/postgresql/{{ pg_version }}/main/conf.d/90-ground.conf"
-    mode: "0644"
-    owner: postgres
-    group: postgres
-  notify: restart postgres
+- name: Một máy đứng riêng
+  ansible.builtin.include_tasks: single.yml
+  when: not pg_clustered
 
-- name: pg_hba chỉ từ pg_allowed_cidrs, bắt buộc TLS
-  ansible.builtin.template:
-    src: pg_hba.conf.j2
-    dest: "/etc/postgresql/{{ pg_version }}/main/pg_hba.conf"
-    mode: "0640"
-    owner: postgres
-    group: postgres
-  notify: restart postgres
+- name: Cụm ba máy
+  ansible.builtin.include_tasks: cluster.yml
+  when: pg_clustered
 
-- name: Áp dụng cấu hình trước khi tạo tài khoản
-  ansible.builtin.meta: flush_handlers
+- name: Máy này có phải máy chính
+  ansible.builtin.command: psql -XAtc "select not pg_is_in_recovery()"
+  become: true
+  become_user: postgres
+  register: pg_primary
+  changed_when: false
 
 - name: Tài khoản ứng dụng
   community.postgresql.postgresql_user:
@@ -90,6 +108,7 @@
   become: true
   become_user: postgres
   no_log: true
+  when: pg_primary.stdout == 't'
 
 - name: Cơ sở dữ liệu
   community.postgresql.postgresql_db:
@@ -97,3 +116,7 @@
     owner: "{{ pg_user }}"
   become: true
   become_user: postgres
+  when: pg_primary.stdout == 't'
+
+- name: Sao lưu và kiểm sao lưu theo giờ
+  ansible.builtin.include_tasks: backup_timers.yml

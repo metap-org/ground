@@ -70,6 +70,20 @@ def resolve(spec, zones, prof, ips):
     return res
 
 
+def vips(zones, prof):
+    """Địa chỉ ảo: {tên: (vai trò, vùng, ip)}. Không là máy, chỉ là đích."""
+    out = {}
+    for v in prof.get("vips") or []:
+        net = ipaddress.ip_network(zones["zones"][v["zone"]]["cidr"])
+        out[f"vip-{v['role']}"] = (v["role"], v["zone"], str(net.network_address + v["host"]))
+    return out
+
+
+def resolve_dst(spec, zones, prof, ips):
+    """Như resolve, thêm địa chỉ ảo của vai trò đó."""
+    return resolve(spec, zones, prof, ips) | {(n, z, ip) for n, (role, z, ip) in vips(zones, prof).items() if spec == f"role:{role}"}
+
+
 def fw_flows(flows):
     return [f for f in flows["flows"] if f.get("enforce", "fw") == "fw"]
 
@@ -79,7 +93,7 @@ def build_rules(zones, prof, flows, bootstrap=False):
     rules = []
     for f in fw_flows(flows):
         src = resolve(f["src"], zones, prof, ips)
-        dst = resolve(f["dst"], zones, prof, ips)
+        dst = resolve_dst(f["dst"], zones, prof, ips)
         # Bỏ cặp cùng vùng (không qua router).
         s_ips = sorted({s[2] for s in src if any(d[1] != s[1] for d in dst)})
         d_ips = sorted({d[2] for d in dst if any(s[1] != d[1] for s in src)})
@@ -177,7 +191,7 @@ def render_host(zones, prof, flows, vm_name, bootstrap=False):
             src = resolve(f["src"], zones, prof, ips)
             if not any(x[0] == vm_name for x in src):
                 continue
-            dst = resolve(f["dst"], zones, prof, ips)
+            dst = resolve_dst(f["dst"], zones, prof, ips)
             d_ips = sorted({d[2] for d in dst if d[0] != vm_name})
             if d_ips:
                 ports = ", ".join(str(p) for p in f["ports"])
@@ -248,6 +262,13 @@ def check(profile):
             bad = set(f["ports"]) & set(x["ports"])
             if fp & xp and bad:
                 errs.append(f'{f["id"]} mở cổng {sorted(bad)} bị {x["id"]} cấm')
+    # 1c. Địa chỉ ảo không trùng máy nào, và vai trò của nó có máy ở vùng đó.
+    used = {ip for zs in ips.values() for ip in zs.values()}
+    for n, (role, z, ip) in vips(zones, prof).items():
+        if ip in used:
+            errs.append(f"{n} trùng địa chỉ của một máy: {ip}")
+        if not any(role in v["roles"] and z in v["zones"] for v in prof["vms"]):
+            errs.append(f"{n}: không máy nào có vai trò {role} ở vùng {z}")
     # 2. Khớp hai chiều với tài liệu, nếu sản phẩm viết ma trận ở đó: mọi dòng có luật, mọi luật có dòng.
     doc = flows.get("matrix_doc")
     if doc:

@@ -1,0 +1,7 @@
+#!/bin/sh
+# {{ ansible_managed }}
+# etcdctl với chứng chỉ của máy, hỏi mọi máy của cụm. Ví dụ: ground-etcdctl endpoint health
+export ETCDCTL_CACERT=/etc/etcd/pki/ca.crt ETCDCTL_CERT=/etc/etcd/pki/node.crt ETCDCTL_KEY=/etc/etcd/pki/node.key
+: "${ETCDCTL_ENDPOINTS:={{ etcd_urls }}}"
+export ETCDCTL_ENDPOINTS
+exec {{ etcd_home }}/current/etcdctl "$@"

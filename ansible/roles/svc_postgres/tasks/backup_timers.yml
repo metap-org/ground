@@ -1,0 +1,73 @@
+---
+- name: Sao lưu, kiểm sao lưu, thử phục hồi
+  ansible.builtin.template:
+    src: job.service.j2
+    dest: "/etc/systemd/system/{{ item.name }}.service"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ pg_jobs | selectattr('wanted') | list }}"
+  loop_control: { label: "{{ item.name }}" }
+
+- name: Giờ chạy
+  ansible.builtin.template:
+    src: job.timer.j2
+    dest: "/etc/systemd/system/{{ item.name }}.timer"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ pg_jobs | selectattr('wanted') | list }}"
+  loop_control: { label: "{{ item.name }}" }
+  register: pg_timers
+
+- name: Bật giờ chạy
+  ansible.builtin.systemd:
+    name: "{{ item.item.name }}.timer"
+    enabled: true
+    state: "{{ 'restarted' if item.changed else 'started' }}"
+    daemon_reload: true
+  loop: "{{ pg_timers.results }}"
+  loop_control: { label: "{{ item.item.name }}" }
+
+- name: Việc đang có trên máy
+  ansible.builtin.stat:
+    path: "/etc/systemd/system/{{ item.name }}.timer"
+  loop: "{{ pg_jobs | rejectattr('wanted') | list }}"
+  loop_control: { label: "{{ item.name }}" }
+  register: pg_jobs_off
+
+- name: Tắt việc không còn khai
+  ansible.builtin.systemd:
+    name: "{{ item.item.name }}.timer"
+    enabled: false
+    state: stopped
+  loop: "{{ pg_jobs_off.results | selectattr('stat.exists') | list }}"
+  loop_control: { label: "{{ item.item.name }}" }
+
+- name: Bỏ số đo cũ, để không ai báo động về việc đã tắt
+  ansible.builtin.file:
+    path: "{{ pg_backup_measures }}/{{ item.name }}.prom"
+    state: absent
+  loop: "{{ pg_jobs | rejectattr('wanted') | list }}"
+  loop_control: { label: "{{ item.name }}" }
+
+- name: Số đo đầu tiên
+  ansible.builtin.systemd:
+    name: ground-pg-backup-check
+    state: started
+  when: pg_backed_up
+  changed_when: false
+
+- name: Chưa có bản nào thì làm ngay, không đợi tới đêm (chạy nền)
+  ansible.builtin.shell: |
+    if grep -q '^backup_last_timestamp_seconds.* 0$' {{ pg_backup_measures }}/ground-pg-backup-check.prom; then
+      systemctl start --no-block ground-pg-backup; echo CHANGED
+    fi
+  register: pg_first_backup
+  changed_when: "'CHANGED' in pg_first_backup.stdout"
+  when: pg_backed_up and pg_primary.stdout == 't'
+
+- name: Chưa có sao lưu
+  ansible.builtin.debug:
+    msg: "PostgreSQL này KHÔNG có sao lưu (pg_backup_bucket rỗng). Bản sao trong cụm không thay cho sao lưu."
+  when: not pg_backed_up

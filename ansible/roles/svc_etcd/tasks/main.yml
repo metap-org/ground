@@ -1,0 +1,158 @@
+---
+- name: Cụm phải có số máy lẻ, từ 3, và có máy này
+  ansible.builtin.assert:
+    that:
+      - etcd_ips | length >= 3
+      - etcd_ips | length is odd
+      - etcd_ips | unique | length == etcd_ips | length
+      - etcd_ip in etcd_ips
+    fail_msg: "etcd_ips={{ etcd_ips }} phải có 3 hoặc 5 địa chỉ khác nhau và có {{ etcd_ip }}."
+    quiet: true
+
+- name: Tên của máy này trong cụm
+  ansible.builtin.set_fact:
+    etcd_member: "etcd-{{ etcd_ip | replace('.', '-') }}"
+
+- name: Người dùng dịch vụ không đăng nhập được
+  ansible.builtin.user:
+    name: etcd
+    system: true
+    shell: /usr/sbin/nologin
+    home: "{{ etcd_data }}"
+    create_home: false
+
+- name: Thư mục
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.group | default('etcd') }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ etcd_data }}", owner: etcd, mode: "0700" }
+    - { path: /etc/etcd, owner: root, mode: "0750" }
+    - { path: "{{ etcd_home }}", owner: root, group: root, mode: "0755" }
+    - { path: "{{ etcd_home }}/{{ etcd_version }}", owner: root, group: root, mode: "0755" }
+  loop_control: { label: "{{ item.path }}" }
+
+- name: Tải binary đã ghim và kiểm checksum
+  ansible.builtin.get_url:
+    url: "{{ etcd_url }}"
+    dest: "/var/cache/etcd-{{ etcd_version }}.tar.gz"
+    checksum: "sha256:{{ etcd_sha256 }}"
+    mode: "0644"
+  environment: "{{ {'https_proxy': download_proxy} if download_proxy | default('') | length > 0 else {} }}"
+
+- name: Giải nén vào thư mục của version
+  ansible.builtin.unarchive:
+    src: "/var/cache/etcd-{{ etcd_version }}.tar.gz"
+    dest: "{{ etcd_home }}/{{ etcd_version }}"
+    remote_src: true
+    owner: root
+    group: root
+    extra_opts: ["--strip-components=1"]
+    creates: "{{ etcd_home }}/{{ etcd_version }}/etcdctl"
+
+- name: Trỏ current về version này
+  ansible.builtin.file:
+    src: "{{ etcd_home }}/{{ etcd_version }}"
+    dest: "{{ etcd_home }}/current"
+    state: link
+  notify: restart etcd
+
+- name: Chứng chỉ của máy (etcd tự đọc lại, không cần khởi động lại)
+  ansible.builtin.include_role:
+    name: cluster_pki
+  vars:
+    pki_name: "{{ etcd_cluster_name }}"
+    pki_ip: "{{ etcd_ip }}"
+    pki_sans: "{{ etcd_pki_sans }}"
+    pki_dest: /etc/etcd/pki
+    pki_owner: etcd
+
+- name: Lệnh etcdctl có sẵn chứng chỉ
+  ansible.builtin.template:
+    src: ground-etcdctl.j2
+    dest: /usr/local/sbin/ground-etcdctl
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Cấu hình
+  ansible.builtin.template:
+    src: etcd.env.j2
+    dest: /etc/etcd/etcd.env
+    owner: root
+    group: etcd
+    mode: "0640"
+  notify: restart etcd
+
+- name: Unit systemd
+  ansible.builtin.template:
+    src: etcd.service.j2
+    dest: /etc/systemd/system/etcd.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: restart etcd
+
+- name: Sandbox của unit
+  ansible.builtin.include_role:
+    name: hardened_unit
+  vars:
+    hu_unit: etcd
+    hu_read_write_paths: ["{{ etcd_data }}"]
+
+- name: Máy này đã có dữ liệu etcd chưa
+  ansible.builtin.stat:
+    path: "{{ etcd_data }}/data/member"
+  register: etcd_data_there
+
+- name: Cụm mới, hay máy này thay cho một máy đã mất
+  ansible.builtin.command: ground-etcdctl member list -w json
+  environment:
+    ETCDCTL_ENDPOINTS: "{{ etcd_other_urls }}"
+  register: etcd_members
+  changed_when: false
+  failed_when: false
+  when: not etcd_data_there.stat.exists
+
+- name: Vào cụm lần đầu
+  when: not etcd_data_there.stat.exists
+  block:
+    - name: Bỏ tên máy cũ, ghi tên máy này, rồi vào cụm (từng máy một)
+      ansible.builtin.include_tasks: join.yml
+      when: etcd_members.rc == 0
+
+    - name: Cụm mới, mọi máy cùng bắt đầu
+      ansible.builtin.copy:
+        dest: /etc/etcd/join.env
+        content: |
+          ETCD_INITIAL_CLUSTER_STATE=new
+          ETCD_INITIAL_CLUSTER_TOKEN={{ etcd_cluster_name }}
+          ETCD_INITIAL_ADVERTISE_PEER_URLS=https://{{ etcd_ip }}:2380
+          ETCD_INITIAL_CLUSTER={% for i in etcd_ips %}etcd-{{ i | replace('.', '-') }}=https://{{ i }}:2380{{ '' if loop.last else ',' }}{% endfor %}
+
+        owner: root
+        group: etcd
+        mode: "0640"
+      when: etcd_members.rc != 0
+
+- name: Chạy
+  ansible.builtin.systemd:
+    name: etcd
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Áp dụng thay đổi trước khi dùng
+  ansible.builtin.meta: flush_handlers
+
+- name: Mọi máy của cụm trả lời
+  ansible.builtin.command: ground-etcdctl endpoint health
+  register: etcd_health
+  changed_when: false
+  retries: 20
+  delay: 2
+  until: etcd_health.rc == 0
+  run_once: true

@@ -1,0 +1,21 @@
+---
+# Dựng cấu hình RKE2 mà không cần máy: tools/test_roles.py đọc kết quả.
+- hosts: localhost
+  gather_facts: false
+  become: false
+  vars_files: [../roles/profile_rke2_node/defaults/main.yml]
+  vars:
+    ansible_managed: "Quản lý bởi Ansible"
+    app_secret_dir: "{{ outdir }}/secrets"
+  tasks:
+    - name: Dựng template
+      ansible.builtin.template:
+        src: ../roles/profile_rke2_node/templates/config.yaml.j2
+        dest: "{{ outdir }}/config.yaml"
+        mode: "0600"
+
+    - name: Địa chỉ của cụm
+      ansible.builtin.copy:
+        content: "{{ rke2_api_endpoint }}"
+        dest: "{{ outdir }}/endpoint"
+        mode: "0600"

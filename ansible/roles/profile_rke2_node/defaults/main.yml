@@ -3,7 +3,9 @@
 # Không tải nhị phân khi chưa ghim phiên bản và sha256 (lấy từ trang phát hành, tự kiểm).
 rke2_version: ""                 # ví dụ v1.xx.y+rke2r1
 rke2_sha256: ""                  # sha256 của rke2.linux-amd64.tar.gz
-rke2_token: ""                   # bắt buộc, từ 32 ký tự; mọi node của cụm dùng chung
+rke2_cluster_name: k8s-main      # tên thư mục giữ token ở máy điều khiển, và thư mục bản sao etcd trong S3
+# Từ 32 ký tự, mọi node của cụm dùng chung. Mất token thì không đọc lại được bản sao etcd nào.
+rke2_token: "{{ lookup('ansible.builtin.password', app_secret_dir ~ '/' ~ rke2_cluster_name ~ '/rke2_token length=48 chars=ascii_letters,digits') }}"
 mirror_base: ""
 rke2_tarball_url: "{{ (mirror_base ~ '/artifacts/rke2/rke2-' ~ rke2_version ~ '.linux-amd64.tar.gz') if mirror_base | length > 0 else ('https://github.com/rancher/rke2/releases/download/' ~ (rke2_version | urlencode) ~ '/rke2.linux-amd64.tar.gz') }}"
 # Tên profile CIS phụ thuộc phiên bản RKE2 (tài liệu hướng dẫn dùng "cis-1.23" ở bản cũ, tham chiếu cấu hình ghi "cis"): xác nhận theo bản ghim.
@@ -11,10 +13,27 @@ rke2_profile: cis
 rke2_cni: canal
 # Tên thành phần ingress mặc định đổi theo phiên bản (rke2-ingress-nginx ở bản cũ; bản mới có thể là Traefik). Tắt vì sản phẩm tự chọn cổng vào.
 rke2_disable: [rke2-ingress-nginx]
-rke2_api_endpoint: "{{ ('https://' ~ hostvars[groups['role_k8s_cp'][0]].ground_ip ~ ':9345') if groups['role_k8s_cp'] is defined else '' }}"
-# HA: server đầu tiên khởi tạo cụm, các server sau và agent gia nhập qua cổng 9345 của server đầu. Chạy lần lượt: server đầu xong rồi mới đến các server sau.
-rke2_first_server: "{{ groups['role_k8s_cp'][0] if groups['role_k8s_cp'] is defined else inventory_hostname }}"
-rke2_server_ips: "{{ (groups['role_k8s_cp'] | default([inventory_hostname])) | map('extract', hostvars, 'ground_ip') | list if groups['role_k8s_cp'] is defined else [app_listen_ip] }}"
+
+# --- Các server (docs/ha-rke2.md). Một, hoặc ba trở lên và là số lẻ.
+rke2_servers: "{{ groups['role_k8s_cp'] | default([inventory_hostname]) }}"   # tên trong inventory; máy đầu tạo cụm
+rke2_server_ips: "{{ rke2_servers | map('extract', hostvars, 'ground_ip') | list if groups['role_k8s_cp'] is defined else [app_listen_ip] }}"
+rke2_first_server: "{{ rke2_servers[0] }}"
+rke2_vip: ""                     # địa chỉ ảo của API (6443, 9345), ở một server còn chạy. Rỗng: node mới và kubectl trỏ vào server đầu
+rke2_vip_prefix: 24
+rke2_api_endpoint: "{{ 'https://' ~ (rke2_vip | default(rke2_server_ips[0], true)) ~ ':9345' if rke2_vip | length > 0 or groups['role_k8s_cp'] is defined or rke2_server_ips | length > 1 else '' }}"
+rke2_expose_metrics: false       # mở số đo của etcd, scheduler, controller manager cho `watch`. Tường lửa phải chỉ cho các node vào 2381, 10257, 10259
+
+# --- Chép etcd ra S3 (docs/ha-rke2.md). Rỗng: chỉ có bản trên đĩa của từng server.
+rke2_etcd_s3_bucket: ""
+rke2_etcd_s3_required: false     # production đặt true: role dừng nếu quên khai rke2_etcd_s3_bucket
+rke2_etcd_s3_endpoint: ""        # ví dụ s3.eu-central-1.amazonaws.com, hoặc s3.lan:8443. Phải là HTTPS
+rke2_etcd_s3_region: us-east-1
+rke2_etcd_s3_key: ""             # quyền đọc, ghi, liệt kê, xoá: RKE2 tự xoá bản cũ
+rke2_etcd_s3_secret: ""
+rke2_etcd_s3_ca: ""              # nội dung PEM của CA, khi S3 dùng CA riêng
+rke2_etcd_snapshot_cron: "0 */6 * * *"
+rke2_etcd_snapshot_keep: 28      # số bản giữ lại, ở đĩa và ở S3
+
 # Mã hoá lưu lượng pod bằng WireGuard (Canal). Tắt thì dùng VXLAN không mã hoá. Cần udp 51820 giữa mọi node.
 rke2_pod_encryption: false
 rke2_role: "{{ 'server' if inventory_hostname in groups['role_k8s_cp'] | default([inventory_hostname]) else 'agent' }}"

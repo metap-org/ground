@@ -5,7 +5,7 @@ Bốn cỡ, chọn theo câu hỏi: **một máy chết thì chịu ngừng đư
 | | Dev | Staging | Production nhỏ | Production HA |
 |---|---|---|---|---|
 | Máy | Máy của lập trình viên | 1 | 1 cho ứng dụng, 1 cho kho dữ liệu | Từ 3, xem dưới |
-| Kubernetes | Không, Docker Compose | Một node | Một node | 3 server hoặc hơn |
+| Kubernetes | Không, Docker Compose | Một node | Một node | [3 server](ha-rke2.md) |
 | Kho dữ liệu | Một bản | Một bản | Một bản | [PostgreSQL](ha-postgres.md), [RabbitMQ, Valkey, ClickHouse](ha-data.md) tự chuyển |
 | Một máy chết | Dừng | Dừng | **Dừng tới khi dựng lại từ bản sao lưu**, mất tối đa 5 phút dữ liệu PostgreSQL, và một ngày của ClickHouse | Đứt vài giây tới khoảng nửa phút rồi tự chạy tiếp |
 | [Sao lưu ra S3 ở nơi khác](backup.md) | Không | Tuỳ, mặc định tắt | **Bắt buộc** | **Bắt buộc**: cụm không cứu được khi ai đó xoá nhầm |
@@ -74,6 +74,7 @@ Số đã đo, trên container ở một máy tính. Mạng và đĩa thật s�
 | Máy chính Valkey | Đứng 10 giây, có thể mất những gì vừa ghi | Có |
 | Máy giữ ClickHouse | Không ghi được 4 giây | Có |
 | Một node Kubernetes | Cách gọn, máy chính PostgreSQL ở node đó: 81 giây không đặt hàng được. Kubernetes cần 50 giây trong đó để nhận ra node đã chết | Có |
+| Server giữ địa chỉ của API Kubernetes | Người dùng: không gì. `kubectl` đứng 11 giây | Có |
 | Hai trong ba máy của một cụm | Cụm đó ngừng nhận ghi | Khi một máy quay lại |
 | Cả nơi đặt máy | Dừng hết | Không: dựng máy mới, [phục hồi](backup.md) từ S3 |
 
@@ -90,6 +91,5 @@ Mất cả nơi đặt máy thì cần đúng ba thứ ở nơi khác: S3 có b�
 
 ## Còn thiếu
 
-- **Địa chỉ ảo cho API của Kubernetes** chưa có trong `profile_rke2_node`: node mới và `kubectl` vẫn trỏ vào server đầu tiên. Server đó chết thì ứng dụng vẫn chạy, nhưng không thêm node được.
 - Mô hình HA **chưa chạy trọn trên máy thật** lần nào. Từng cụm đã thử riêng, và cách gọn đã thử với k3s ba node.
 - Chưa có mô hình hai trung tâm dữ liệu.

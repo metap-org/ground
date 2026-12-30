@@ -128,6 +128,24 @@ class RoleTests(unittest.TestCase):
             self.assertFalse(set(re.findall(r"cluster|quorum|replica|named_collections|zookeeper", "".join(read(f) for f in ("rabbitmq.conf", "valkey.conf", "ground.xml", "users.xml")))))
             self.assertFalse([j for j in json.loads(read("jobs.json")) if j["wanted"]])
 
+    def test_rke2_servers(self):
+        ips = ["10.0.0.1", "10.0.0.2", "10.0.0.3"]
+        with tempfile.TemporaryDirectory() as d:
+            play("render_rke2", outdir=d, app_listen_ip="10.0.0.2", rke2_role="server", rke2_server_ips=ips, rke2_vip="10.0.0.10", rke2_join="https://10.0.0.10:9345",
+                 rke2_expose_metrics=True, rke2_etcd_s3_bucket="b", rke2_etcd_s3_endpoint="s3.lan:8443", rke2_etcd_s3_key="k", rke2_etcd_s3_secret="s")
+            c = yaml.safe_load(Path(d, "config.yaml").read_text())
+            self.assertEqual(c["tls-san"], ips + ["10.0.0.10"])
+            self.assertEqual((c["server"], Path(d, "endpoint").read_text()), ("https://10.0.0.10:9345",) * 2)
+            self.assertEqual((c["etcd-s3"], c["etcd-s3-folder"]), (True, "etcd/k8s-main"))
+            self.assertIn("bind-address=0.0.0.0", c["kube-controller-manager-arg"])
+
+    def test_rke2_of_one_server(self):
+        with tempfile.TemporaryDirectory() as d:
+            play("render_rke2", outdir=d, app_listen_ip="10.0.0.1", rke2_role="server", rke2_join="")
+            c = yaml.safe_load(Path(d, "config.yaml").read_text())
+            self.assertEqual(c["tls-san"], ["10.0.0.1"])
+            self.assertFalse({k for k in c if k.startswith("etcd-s3") or k in ("server", "etcd-expose-metrics", "kube-scheduler-arg")})
+
     def test_push_prepare_picks_only_newer_unheld_packages(self):
         with tempfile.TemporaryDirectory() as d:
             base = Path(d); push, out, bin_ = base / "push", base / "out", base / "bin"

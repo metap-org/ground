@@ -24,5 +24,11 @@ rke2_profile: cis
 rke2_cni: canal
 rke2_disable: [rke2-ingress-nginx]
 rke2_first_server: true
+rke2_join: ""
+rke2_vip: ""
+rke2_expose_metrics: false
+rke2_etcd_snapshot_cron: "0 */6 * * *"
+rke2_etcd_snapshot_keep: 28
+rke2_etcd_s3_bucket: ""
 sysctl_disable_ipv6: true
 audit_watch_paths: [/etc/app]

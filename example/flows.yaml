@@ -15,6 +15,10 @@ flows:
   - { id: K03, src: "zone:app", dst: "zone:app", proto: udp, ports: [8472], enforce: host }
   # etcd giữa các server, chỉ có khi cụm có nhiều server.
   - { id: K04, src: "role:k8s-cp", dst: "role:k8s-cp", proto: tcp, ports: [2379, 2380], enforce: host, profiles: [large] }
+  - { id: K05, src: "role:k8s-cp", dst: "role:k8s-cp", proto: tcp, ports: [6443, 9345], enforce: host, profiles: [large] }
+  - { id: K06, src: "role:k8s-cp", dst: "role:k8s-cp", proto: vrrp, ports: [], enforce: host, profiles: [large] }
+  # Số đo của etcd, scheduler, controller manager cho Prometheus trong cụm.
+  - { id: K07, src: "zone:app", dst: "role:k8s-cp", proto: tcp, ports: [2381, 10257, 10259], enforce: host }
   # Ba máy PostgreSQL là một cụm: chép dữ liệu, Patroni, etcd.
   - { id: P01, src: "role:postgres", dst: "role:postgres", proto: tcp, ports: [5432, 8008, 2379, 2380], enforce: host, profiles: [large] }
   # Ba cụm kia, và keepalived giữ địa chỉ ảo của chúng.

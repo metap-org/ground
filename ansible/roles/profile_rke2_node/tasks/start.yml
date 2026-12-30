@@ -1,0 +1,20 @@
+---
+# Đợi và mở phải là một task: tách ra thì mọi máy cùng đợi trước khi máy đầu tiên được mở.
+- name: Mở RKE2, từng máy một  # noqa command-instead-of-module (đợi cụm trả lời rồi mở trong cùng một lượt)
+  ansible.builtin.shell: |
+    set -eu
+    systemctl daemon-reload
+    systemctl is-enabled -q rke2-{{ rke2_role }} || { systemctl enable rke2-{{ rke2_role }}; echo changed; }
+    ! systemctl is-active -q rke2-{{ rke2_role }} || exit 0
+    at='{{ rke2_join if rke2_role == 'server' else rke2_api_endpoint }}'
+    if [ -n "$at" ]; then
+      h=${at#https://}; h=${h%:*}
+      for i in $(seq 150); do timeout 2 bash -c "exec 3<>/dev/tcp/$h/9345" 2>/dev/null && break; sleep 2; done
+      timeout 2 bash -c "exec 3<>/dev/tcp/$h/9345" || { echo "cụm không trả lời ở $at"; exit 1; }
+    fi
+    systemctl start rke2-{{ rke2_role }}; echo changed
+  args:
+    executable: /bin/bash
+  throttle: 1
+  register: rke2_started
+  changed_when: "'changed' in rke2_started.stdout"

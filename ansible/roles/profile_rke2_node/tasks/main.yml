@@ -10,6 +10,22 @@
     fail_msg: "Ghim rke2_version, rke2_sha256 (từ trang phát hành) và rke2_token (>=32 ký tự); agent cần rke2_api_endpoint. Không tải nhị phân chưa kiểm."
     quiet: true
 
+- name: Production phải chép etcd ra S3
+  ansible.builtin.assert:
+    that:
+      - rke2_etcd_s3_bucket | length > 0 or not (rke2_etcd_s3_required | bool)
+      - rke2_etcd_s3_bucket | length == 0 or (rke2_etcd_s3_endpoint | length > 0 and rke2_etcd_s3_key | length > 0 and rke2_etcd_s3_secret | length > 0)
+    fail_msg: "Cần rke2_etcd_s3_bucket cùng endpoint, key và secret. Xem docs/ha-rke2.md."
+    quiet: true
+  when: rke2_role == 'server'
+
+- name: Số server phải lẻ, vì etcd cần quá nửa
+  ansible.builtin.assert:
+    that: rke2_server_ips | length is odd
+    fail_msg: "{{ rke2_server_ips | length }} server không chịu được nhiều máy chết hơn {{ rke2_server_ips | length - 1 }}. Dùng 1, 3 hoặc 5."
+    quiet: true
+  when: rke2_role == 'server'
+
 - name: Không swap
   ansible.builtin.import_role:
     name: profile_secret
@@ -42,6 +58,20 @@
     group: root
   no_log: true
 
+- name: CA của S3
+  ansible.builtin.copy:
+    content: "{{ rke2_etcd_s3_ca }}"
+    dest: /etc/rancher/rke2/etcd-s3-ca.crt
+    mode: "0600"
+    owner: root
+    group: root
+  when: rke2_role == 'server' and rke2_etcd_s3_ca | length > 0
+  notify: restart rke2
+
+- name: Server này tạo cụm hay gia nhập
+  ansible.builtin.include_tasks: join.yml
+  when: rke2_role == 'server'
+
 - name: Cấu hình RKE2 (profile CIS, mã hoá secret, tắt ingress mặc định)
   ansible.builtin.template:
     src: config.yaml.j2
@@ -49,6 +79,7 @@
     mode: "0600"
     owner: root
     group: root
+  no_log: true
   notify: restart rke2
 
 - name: Thư mục manifest tự triển khai của RKE2 (chỉ server)
@@ -97,9 +128,21 @@
   when: rke2_env | length > 0
   notify: restart rke2
 
+- name: Địa chỉ ảo của API
+  ansible.builtin.include_role:
+    name: svc_vip
+  vars:
+    vip_name: rke2
+    vip_address: "{{ rke2_vip }}"
+    vip_prefix: "{{ rke2_vip_prefix }}"
+    vip_peers: "{{ rke2_server_ips }}"
+    # Khoá của quản trị chỉ root đọc được. /readyz trả lời lỗi khi etcd không có quá nửa.
+    vip_check_user: root
+    vip_check: |
+      #!/bin/bash
+      t=/var/lib/rancher/rke2/server/tls
+      exec curl -fsS -o /dev/null --max-time 2 --noproxy '*' --cacert $t/server-ca.crt --cert $t/client-admin.crt --key $t/client-admin.key https://127.0.0.1:6443/readyz
+  when: rke2_role == 'server' and rke2_vip | length > 0
+
 - name: Dịch vụ RKE2 bật
-  ansible.builtin.systemd:
-    name: "rke2-{{ rke2_role }}"
-    enabled: true
-    state: started
-    daemon_reload: true
+  ansible.builtin.include_tasks: start.yml

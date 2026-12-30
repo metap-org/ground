@@ -5,6 +5,7 @@
 | [PostgreSQL](#postgresql) | Liên tục và mỗi đêm, vào S3 | Tối đa 5 phút |
 | [ClickHouse](#clickhouse) | Mỗi đêm, vào S3 | Tối đa một ngày |
 | RabbitMQ | **Không.** Tin nhắn đi qua trong vài giây, bản chụp nào cũng đã cũ. Hàng đợi do ứng dụng tự khai lại | Những tin chưa ai đọc. Ứng dụng dùng outbox của metap thì gửi lại được từ PostgreSQL |
+| Kubernetes (etcd) | [Mỗi 6 giờ, vào S3](ha-rke2.md#chép-etcd-ra-s3) | Tối đa 6 giờ thay đổi của Kubernetes, không phải của ứng dụng |
 | Valkey | **Không.** Có ghi xuống đĩa và hai bản sao, nhưng chỉ dành cho thứ tính lại được | Hết |
 
 Dev và staging không khai bucket thì không có sao lưu, không số đo, không cảnh báo.

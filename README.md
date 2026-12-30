@@ -29,7 +29,7 @@ bin/ground postgres --host 10.0.1.5,10.0.1.6,10.0.1.7 --user me -e pg_vip=10.0.1
 - `--harden` áp chuẩn nền trước. Chuẩn nền cấm SSH bằng root và bằng mật khẩu; tài khoản đang dùng để cài được giữ lại. Đang dùng root thì lệnh dừng.
 - `--check` chỉ xem sẽ đổi gì.
 - Mật khẩu tự sinh, lưu ở `~/.ground/secrets/<máy hoặc cụm>/` trên máy chạy lệnh, lần sau dùng lại. Cụm còn có CA riêng ở đó. **Giữ một bản của thư mục này ở nơi khác:** khoá mã hoá bản sao lưu cũng nằm trong đó.
-- Valkey và RKE2 phải ghim version và sha256: `valkey_version`, `valkey_sha256`, `rke2_version`, `rke2_sha256`, `rke2_token`.
+- Valkey và RKE2 phải ghim version và sha256: `valkey_version`, `valkey_sha256`, `rke2_version`, `rke2_sha256`.
 
 ## Dùng trong một sản phẩm
 
@@ -59,7 +59,7 @@ Trong tên biến, `ground_*` là của inventory. Mọi biến khác có mặc 
 | `svc_etcd`, `cluster_pki` | etcd cho cụm, và chứng chỉ của các máy trong cụm |
 | `svc_perimeter` | squid: đường ra Internet có danh sách tên miền |
 | `svc_registry`, `pkg_push` | Mirror gói trong mạng kín, và đẩy bản vá vào máy không kéo được |
-| `profile_rke2_node` | RKE2 theo chuẩn CIS, server hoặc agent |
+| `profile_rke2_node` | RKE2 theo chuẩn CIS: agent, một server, hoặc [ba server](docs/ha-rke2.md) với địa chỉ ảo và etcd chép ra S3 |
 | `profile_data`, `profile_secret`, `profile_bastion`, `profile_ops` | Phần thêm cho máy dữ liệu, máy giữ khoá, máy vào (WireGuard, ghi phiên), máy chạy CI |
 | `aide_refresh` | Chạy cuối: ghi nhận thay đổi vừa làm là hợp lệ |
 
@@ -72,6 +72,7 @@ Cài thật qua SSH vào container Ubuntu 24.04 có systemd, mỗi app một má
 | PostgreSQL 17, RabbitMQ 4.4, ClickHouse 26.8, Valkey 9.0 | Đăng nhập từ máy khác bằng tài khoản ứng dụng. Tài khoản mặc định, không mật khẩu hoặc (PostgreSQL) không TLS bị từ chối. Chạy lần hai không đổi gì |
 | Cụm PostgreSQL ba máy, sao lưu và phục hồi | Tắt máy chính, tách mạng, treo, thay máy: xem [kết quả đo](docs/ha-postgres.md#đã-thử) |
 | Cụm RabbitMQ, Valkey, ClickHouse ba máy | Tắt máy, rút dây mạng, thay máy, đổi cấu hình lúc đang ghi: xem [kết quả đo](docs/ha-data.md#đã-thử) |
+| RKE2 ba server | Tắt máy, rút dây, thay máy, dựng lại cả cụm từ S3: xem [kết quả đo](docs/ha-rke2.md#đã-thử) |
 | Sao lưu ClickHouse | Dựng lại cả cụm trên máy trắng từ S3 |
 | Egress | Tên miền được phép đi qua, tên miền khác và dải IP nội bộ bị chặn |
 | Registry | Mirror đủ bốn kho, máy khác cài PostgreSQL và Valkey từ đó |
@@ -79,7 +80,7 @@ Cài thật qua SSH vào container Ubuntu 24.04 có systemd, mỗi app một má
 
 Bộ role nền chạy trên một máy ảo Ubuntu 24.04 (QEMU, kernel thật): `--harden`, một đĩa phụ, `os_tuning`, hồ sơ dữ liệu, bastion, vận hành và bí mật, tường lửa. Sau khi cài và khởi động lại: SSH vẫn vào được bằng khoá, không nhận mật khẩu và root; đĩa, `/tmp`, auditd, WireGuard và tường lửa tự lên. AIDE mới cài gói, chưa chạy lần kiểm nào.
 
-**Chưa thử:** RKE2 (trong container, pod không khởi động được), kết nối qua bastion từ máy ngoài, chia một đĩa thành nhiều phần, cụm nhiều máy của `example/`. Các phần này mới qua kiểm tra cú pháp, template và `nft -c`.
+**Chưa thử:** kết nối qua bastion từ máy ngoài, chia một đĩa thành nhiều phần, cụm nhiều máy của `example/`. Các phần này mới qua kiểm tra cú pháp, template và `nft -c`.
 
 ## Sửa repo này
 

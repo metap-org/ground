@@ -1,0 +1,21 @@
+---
+# Máy trắng thay cho một server đã mất, cùng tên. Cụm còn nhớ mật khẩu node và thành viên etcd của máy cũ, nên từ chối máy mới.
+- name: Tên cũ trong cụm
+  ansible.builtin.shell: |
+    set -eu
+    k="/var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml"
+    n='{{ ansible_facts.hostname | lower }}'
+    [ -n "$($k get node "$n" --ignore-not-found -o name)" ] || exit 0
+    # Còn chạy tốt thì không phải máy đã mất: đừng xoá. Kubernetes cần gần một phút mới biết một máy đã chết.
+    for i in $(seq 40); do
+      [ "$($k get node "$n" -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}')" = True ] || break
+      [ $i != 40 ] || { echo "node $n trong cụm đang chạy tốt, mà máy này không có dữ liệu. Hai máy trùng tên?"; exit 1; }
+      sleep 3
+    done
+    $k delete node "$n" --timeout=120s
+  args:
+    executable: /bin/bash
+  delegate_to: "{{ rke2_servers[rke2_server_ips.index(rke2_alive[0])] }}"
+  register: rke2_forgotten
+  changed_when: rke2_forgotten.stdout | length > 0
+  throttle: 1

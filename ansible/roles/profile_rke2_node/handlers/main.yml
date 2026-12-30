@@ -4,8 +4,20 @@
     daemon_reload: true
   listen: daemon reload
 
+# Chỉ khi nó đang chạy: lần cài đầu thì task cuối của role mở nó. Từng máy một, và máy trước phải sẵn sàng rồi mới sang máy sau.
 - name: Restart rke2
-  ansible.builtin.systemd:
-    name: "rke2-{{ rke2_role }}"
-    state: restarted
+  ansible.builtin.shell: |
+    set -eu
+    systemctl is-active -q rke2-{{ rke2_role }} || exit 0
+    systemctl restart rke2-{{ rke2_role }}
+    {% if rke2_role == 'server' %}
+    k="/var/lib/rancher/rke2/bin/kubectl --kubeconfig /etc/rancher/rke2/rke2.yaml"
+    for i in $(seq 90); do
+      $k get --raw /readyz >/dev/null 2>&1 && $k wait --for=condition=Ready node/'{{ ansible_facts.hostname | lower }}' --timeout=1s >/dev/null 2>&1 && exit 0; sleep 2
+    done; echo "server này chưa sẵn sàng sau khi khởi động lại, nên không làm tiếp máy sau"; exit 1
+    {% endif %}
+  args:
+    executable: /bin/bash
+  throttle: 1
+  changed_when: true
   listen: restart rke2

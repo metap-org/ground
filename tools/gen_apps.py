@@ -23,7 +23,10 @@ SIMPLE = {
                    {"clickhouse_allowed_cidrs": "{{ app_allow_from }}", "clickhouse_cluster_ips": CLUSTER}, "ClickHouse từ repo apt chính thức (khoá ký ghim fingerprint). Nâng version bằng clickhouse_pkg_version. Ba máy (--host a,b,c) là một cụm: hai bản dữ liệu, ba Keeper."),
     "registry": ("svc_registry", [("tcp", [80, 3142])], {}, "Mirror nội bộ: aptly (snapshot, ký lại), kho artifact, apt-cacher-ng cho Ubuntu."),
     "egress": ("svc_perimeter", [("tcp", [3128])], {"egress_allowed_src": "{{ app_allow_from }}"}, "squid ra Internet có allowlist, chặn dải riêng và metadata."),
-    "rke2-node": ("profile_rke2_node", [("tcp", [6443, 9345, 10250, 9099, 2379, 2380]), ("udp", [8472, 51820])], {"tuning_groups": ["role_k8s_app"], "app_fw_interfaces": ["cni0", "flannel.1"]}, "Node RKE2 (server hoặc agent: -e rke2_role=agent -e rke2_api_endpoint=...). Cần rke2_version, rke2_sha256, rke2_token."),
+    "rke2-node": ("profile_rke2_node", [("tcp", [6443, 9345, 10250, 9099, 2379, 2380]), ("udp", [8472, 51820]), ("vrrp", [], "{{ rke2_server_ips if rke2_server_ips | length > 1 else [] }}")],
+                  {"tuning_groups": ["role_k8s_app"], "app_fw_interfaces": ["cni0", "flannel.1"], "rke2_role": "server", "rke2_servers": "{{ ansible_play_hosts_all }}",
+                   "rke2_server_ips": "{{ ansible_play_hosts_all | map('extract', hostvars, 'app_listen_ip') | list }}"},
+                  "Node RKE2. Cần rke2_version, rke2_sha256. Ba máy (--host a,b,c) là ba server của một cụm. Agent: -e rke2_role=agent -e rke2_api_endpoint=https://<rke2_vip hoặc một server>:9345."),
 }
 
 PRE = """  pre_tasks:

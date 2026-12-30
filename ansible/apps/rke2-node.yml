@@ -1,5 +1,5 @@
 ---
-# Node RKE2 (server hoặc agent: -e rke2_role=agent -e rke2_api_endpoint=...). Cần rke2_version, rke2_sha256, rke2_token.
+# Node RKE2. Cần rke2_version, rke2_sha256. Ba máy (--host a,b,c) là ba server của một cụm. Agent: -e rke2_role=agent -e rke2_api_endpoint=https://<rke2_vip hoặc một server>:9345.
 # Chạy: bin/ground rke2-node --host <ip|local> [-e biến=giá-trị ...] [--harden]
 - name: Cài rke2-node
   hosts: all
@@ -7,7 +7,10 @@
   vars:
     tuning_groups: ["role_k8s_app"]
     app_fw_interfaces: ["cni0", "flannel.1"]
-    app_fw_ports: [{"proto": "tcp", "ports": [6443, 9345, 10250, 9099, 2379, 2380]}, {"proto": "udp", "ports": [8472, 51820]}]
+    rke2_role: "server"
+    rke2_servers: "{{ ansible_play_hosts_all }}"
+    rke2_server_ips: "{{ ansible_play_hosts_all | map('extract', hostvars, 'app_listen_ip') | list }}"
+    app_fw_ports: [{"proto": "tcp", "ports": [6443, 9345, 10250, 9099, 2379, 2380]}, {"proto": "udp", "ports": [8472, 51820]}, {"proto": "vrrp", "ports": [], "from": "{{ rke2_server_ips if rke2_server_ips | length > 1 else [] }}"}]
   pre_tasks:
     - name: Chuẩn nền hardening (khi --harden)
       ansible.builtin.import_role:

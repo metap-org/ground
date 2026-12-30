@@ -15,14 +15,35 @@ disable:
   - {{ d }}
 {% endfor %}
 tls-san:
-{% for ip in rke2_server_ips %}
+{% for ip in rke2_server_ips + ([rke2_vip] if rke2_vip | length > 0 else []) %}
   - {{ ip }}
 {% endfor %}
 kube-controller-manager-arg:
   - terminated-pod-gc-threshold=10
-{% if inventory_hostname != rke2_first_server %}
-# Server thứ hai trở đi gia nhập cụm do server đầu khởi tạo (etcd HA)
-server: {{ rke2_api_endpoint }}
+{% if rke2_expose_metrics %}
+  - bind-address=0.0.0.0
+kube-scheduler-arg:
+  - bind-address=0.0.0.0
+etcd-expose-metrics: true
+supervisor-metrics: true
+{% endif %}
+etcd-snapshot-schedule-cron: "{{ rke2_etcd_snapshot_cron }}"
+etcd-snapshot-retention: {{ rke2_etcd_snapshot_keep }}
+{% if rke2_etcd_s3_bucket | length > 0 %}
+etcd-s3: true
+etcd-s3-endpoint: {{ rke2_etcd_s3_endpoint }}
+etcd-s3-region: {{ rke2_etcd_s3_region }}
+etcd-s3-bucket: {{ rke2_etcd_s3_bucket }}
+etcd-s3-folder: etcd/{{ rke2_cluster_name }}
+etcd-s3-access-key: "{{ rke2_etcd_s3_key }}"
+etcd-s3-secret-key: "{{ rke2_etcd_s3_secret }}"
+{% if rke2_etcd_s3_ca | length > 0 %}
+etcd-s3-endpoint-ca: /etc/rancher/rke2/etcd-s3-ca.crt
+{% endif %}
+{% endif %}
+{% if rke2_join | length > 0 %}
+# Gia nhập cụm đang có. Server đầu tiên lúc tạo cụm thì không có dòng này.
+server: {{ rke2_join }}
 {% endif %}
 {% else %}
 server: {{ rke2_api_endpoint }}

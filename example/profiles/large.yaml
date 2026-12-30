@@ -25,6 +25,7 @@ vms:
   - { name: client, zones: [net],  host: 11, roles: [client] }
 # Địa chỉ ảo: ở máy chính, hoặc ở một máy còn chạy, của vai trò đó.
 vips:
+  - { role: k8s-cp, zone: app, host: 10 }
   - { role: postgres, zone: data, host: 10 }
   - { role: rabbitmq, zone: data, host: 20 }
   - { role: valkey, zone: data, host: 29 }

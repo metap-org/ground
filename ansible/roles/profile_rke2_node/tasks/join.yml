@@ -1,0 +1,40 @@
+---
+- name: Dữ liệu etcd ở máy này
+  ansible.builtin.stat:
+    path: /var/lib/rancher/rke2/server/db/etcd/member
+  register: rke2_db
+
+- name: Cấu hình đang có
+  ansible.builtin.slurp:
+    src: /etc/rancher/rke2/config.yaml
+  register: rke2_config_now
+  failed_when: false
+  no_log: true
+  when: rke2_db.stat.exists
+
+# Máy trắng: hỏi các server kia trước. Không hỏi mà cứ tạo cụm mới thì máy đầu tiên, khi được thay, sẽ tự thành một cụm thứ hai.
+- name: Server khác đang chạy
+  ansible.builtin.wait_for:
+    host: "{{ item }}"
+    port: 9345
+    timeout: 3
+  loop: "{{ rke2_server_ips | difference([app_listen_ip]) }}"
+  register: rke2_others
+  failed_when: false
+  when: not rke2_db.stat.exists
+
+- name: Ghi lại
+  ansible.builtin.set_fact:
+    rke2_alive: "{{ rke2_others.results | default([]) | selectattr('state', 'defined') | map(attribute='item') | list }}"
+
+- name: Vào cụm qua đâu
+  ansible.builtin.set_fact:
+    rke2_join: >-
+      {{ (rke2_config_now.content | default('') | b64decode | regex_findall('(?m)^server: (.+)$') | first | default('')) if rke2_db.stat.exists
+         else ('https://' ~ (rke2_vip | default(rke2_alive[0], true)) ~ ':9345') if rke2_alive | length > 0
+         else '' if inventory_hostname == rke2_first_server
+         else rke2_api_endpoint }}
+
+- name: Bỏ tên cũ của máy này khỏi cụm
+  ansible.builtin.include_tasks: forget.yml
+  when: rke2_alive | length > 0

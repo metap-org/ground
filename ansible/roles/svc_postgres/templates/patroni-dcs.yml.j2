@@ -37,4 +37,7 @@ postgresql:
 {% endfor %}
 {% for c in pg_allowed_cidrs %}
     - hostssl {{ pg_db }} {{ pg_user }} {{ c }} scram-sha-256
+{% for l in pg_logins %}
+    - hostssl {{ l.databases | default(pg_db) }} {{ l.name }} {{ c }} scram-sha-256
+{% endfor %}
 {% endfor %}

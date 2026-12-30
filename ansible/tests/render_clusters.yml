@@ -12,6 +12,7 @@
     ansible_managed: "Quản lý bởi Ansible"
     app_secret_dir: "{{ outdir }}/secrets"
     app_fw_interfaces: []
+    app_fw_name: valkey
   tasks:
     - name: Dựng template
       ansible.builtin.template:
@@ -29,7 +30,7 @@
         - svc_clickhouse/templates/ground-ch-backup-check
         - svc_clickhouse/templates/ground-ch-backup-try
         - svc_clickhouse/templates/ground-ch-restore
-        - app_firewall/templates/app.nft
+        - app_firewall/templates/rules.nft
 
     - name: Template chỉ có trong cụm
       ansible.builtin.template:

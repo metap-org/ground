@@ -19,7 +19,7 @@ clickhouse_cluster_ips: []    # địa chỉ của cả ba máy, giống nhau �
 clickhouse_replica_ips: "{{ clickhouse_cluster_ips[:2] }}"   # máy giữ dữ liệu; máy còn lại chỉ bỏ phiếu, nhỏ cũng được
 clickhouse_cluster_name: ch-main  # tên cụm; cũng là thư mục mật khẩu ở máy điều khiển
 clickhouse_vip: ""            # địa chỉ ảo ở một bản còn chạy. Rỗng: ứng dụng khai cả hai địa chỉ
-clickhouse_vip_prefix: 24
+clickhouse_vip_prefix: 32
 # Tạo sẵn với ENGINE = Replicated: CREATE, ALTER, DROP bảng ở một máy là có ở mọi máy. Bảng phải là Replicated...MergeTree thì dữ liệu mới có hai bản.
 clickhouse_databases: [app]
 clickhouse_keeper_data: /var/lib/clickhouse-keeper

@@ -46,6 +46,18 @@ Trong một sản phẩm thì đặt `pg_cluster_ips` và `pg_vip`, như [`examp
 
 Máy đang có PostgreSQL đứng riêng thì role dừng và không đụng dữ liệu. Để chuyển: dựng cụm trên ba máy mới, `pg_dump` sang, đổi địa chỉ của ứng dụng.
 
+## Nhiều tài khoản, nhiều database
+
+Mặc định chỉ có tài khoản `app` vào database `app`. Sản phẩm tự tạo database, như podzone với mỗi workspace một cái, thì khai thêm. Một máy hay ba máy đều dùng được:
+
+```yaml
+pg_logins:
+  - { name: podzone_app, databases: all }                                             # đọc, ghi dòng
+  - { name: podzone_owner, databases: all, flags: CREATEDB, member_of: [podzone_app] } # tạo database và bảng
+```
+
+Mật khẩu tự sinh, ở `~/.ground/secrets/pg-main/postgres_login_<tên>`. `databases: all` chỉ là được vào cửa; đọc được gì trong đó vẫn do quyền của PostgreSQL.
+
 ## Đã thử
 
 Ngày 30/12/2026, ba container Ubuntu 24.04 có systemd trên một máy tính, `pg_failover_ttl` là 20 giây. Một chương trình ghi liên tục qua địa chỉ ảo và nhớ từng dòng đã `COMMIT`:

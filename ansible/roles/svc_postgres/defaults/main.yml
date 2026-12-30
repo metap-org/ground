@@ -11,6 +11,9 @@ pg_db: app
 pg_user: app
 # Mật khẩu lấy từ ground_secrets.postgres_password nếu có, không thì tự sinh và lưu ở app_secret_dir trên máy điều khiển.
 pg_password: "{{ ground_secrets.postgres_password if 'postgres_password' in (ground_secrets | default({})) else lookup('ansible.builtin.password', app_secret_dir ~ '/' ~ pg_secret_name ~ '/postgres_password length=24 chars=ascii_letters,digits') }}"
+# Tài khoản khác, khi sản phẩm tự tạo database hoặc cần hơn một tài khoản. Mỗi mục: name; databases ("all" hoặc tên, mặc định pg_db);
+# flags như CREATEDB; member_of là những tài khoản nó nằm trong, khai chúng ở trên. Mật khẩu tự sinh ở app_secret_dir, tệp postgres_login_<name>.
+pg_logins: []
 pg_allowed_cidrs: []        # CIDR được đăng nhập từ xa (TLS, scram); rỗng: chỉ từ chính máy này
 # Bộ nhớ. os_tuning dành hugepage cho 512MB: đổi pg_shared_buffers thì đổi cả vm.nr_hugepages.
 pg_shared_buffers: 512MB
@@ -23,7 +26,7 @@ pg_monitor_from: []         # CIDR được đọc số đo của Patroni (8008)
 pg_cluster_ips: []          # địa chỉ của cả ba máy, giống nhau ở mọi máy
 pg_cluster_name: pg-main    # tên cụm; cũng là thư mục mật khẩu và CA ở máy điều khiển
 pg_vip: ""                  # địa chỉ ảo luôn ở máy chính, cùng dải mạng với ba máy. Rỗng: ứng dụng khai cả ba địa chỉ
-pg_vip_prefix: 24
+pg_vip_prefix: 32           # để 32: khai dải rộng hơn thì máy có thể lấy địa chỉ ảo làm địa chỉ gửi, và tường lửa của các máy kia chặn nó
 pg_vip_interface: "{{ ansible_facts.default_ipv4.interface | default('eth0') }}"
 # quorum: COMMIT xong khi thêm một máy bất kỳ đã ghi, nên mất máy chính không mất giao dịch nào. "off": nhanh hơn, có thể mất vài giao dịch cuối.
 pg_synchronous_mode: quorum

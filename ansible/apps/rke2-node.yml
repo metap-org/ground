@@ -10,16 +10,17 @@
     rke2_role: "server"
     rke2_servers: "{{ ansible_play_hosts_all }}"
     rke2_server_ips: "{{ ansible_play_hosts_all | map('extract', hostvars, 'app_listen_ip') | list }}"
+    app_fw_name: "rke2-node"
     app_fw_ports: [{"proto": "tcp", "ports": [6443, 9345, 10250, 9099, 2379, 2380]}, {"proto": "udp", "ports": [8472, 51820]}, {"proto": "vrrp", "ports": [], "from": "{{ rke2_server_ips if rke2_server_ips | length > 1 else [] }}"}]
   pre_tasks:
     - name: Chuẩn nền hardening (khi --harden)
       ansible.builtin.import_role:
         name: baseline
       when: app_harden | bool
-  roles:
-    - os_tuning
-    - profile_rke2_node
-  post_tasks:
+    # Trước ứng dụng: máy đã có tường lửa thì các máy của một cụm mới phải thấy được nhau ngay.
     - name: Firewall riêng của ứng dụng (khi có app_allow_from)
       ansible.builtin.include_role:
         name: app_firewall
+  roles:
+    - os_tuning
+    - profile_rke2_node

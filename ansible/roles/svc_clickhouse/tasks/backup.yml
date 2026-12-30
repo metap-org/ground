@@ -68,6 +68,21 @@
   when: clickhouse_backup_wanted
   changed_when: false
 
+- name: Hỏi kho sao lưu
+  ansible.builtin.command: grep -q "^backup_readable.* 1$" {{ clickhouse_backup_measures }}/ground-ch-backup-check.prom
+  register: clickhouse_store
+  changed_when: false
+  failed_when: false
+  when: clickhouse_backup_wanted
+
+# Mọi thứ đã chạy, nhưng chưa có đường lui. Im lặng ở đây thì chỉ còn cảnh báo cho biết, mà cảnh báo có khi chưa dựng.
+- name: Kho sao lưu phải trả lời
+  ansible.builtin.assert:
+    that: clickhouse_store.rc | default(0) == 0
+    fail_msg: "Đã cài và đang chạy, nhưng KHÔNG sao lưu được: {{ clickhouse_backup_endpoint }}, bucket {{ clickhouse_backup_bucket }} không đọc được. Xem bucket đã tạo chưa, khoá, CA, đường mạng; rồi chạy lại. Chi tiết: journalctl -u ground-ch-backup-check"
+    quiet: true
+  when: clickhouse_backup_wanted
+
 - name: Chưa có sao lưu
   ansible.builtin.debug:
     msg: "ClickHouse này KHÔNG có sao lưu (clickhouse_backup_bucket rỗng). Bản thứ hai trong cụm không thay cho sao lưu."

@@ -25,7 +25,7 @@ valkey_exporter_sha256_by_arch: { amd64: "bae390cfbc09b83c739a2d440a3cd73dd2be7c
 valkey_cluster_ips: []        # địa chỉ của cả ba máy, giống nhau ở mọi máy
 valkey_cluster_name: cache-main  # tên cụm; cũng là tên Sentinel gọi, và thư mục mật khẩu ở máy điều khiển
 valkey_vip: ""                # địa chỉ ảo luôn ở máy chính. Rỗng: ứng dụng phải hỏi Sentinel (26379)
-valkey_vip_prefix: 24
+valkey_vip_prefix: 32
 valkey_failover_ms: 5000      # máy chính im lâu hơn thì Sentinel bầu máy khác
 # Máy chính ngừng nhận ghi khi không còn bản sao nào theo kịp, để máy bị tách mạng không nhận dữ liệu rồi mất. 0: vẫn nhận.
 valkey_min_replicas: 1

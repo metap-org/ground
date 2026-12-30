@@ -7,15 +7,16 @@
   vars:
     pg_allowed_cidrs: "{{ app_allow_from }}"
     pg_cluster_ips: "{{ ansible_play_hosts_all | map('extract', hostvars, 'app_listen_ip') | list if ansible_play_hosts_all | length > 1 else [] }}"
+    app_fw_name: "postgres"
     app_fw_ports: [{"proto": "tcp", "ports": [5432]}, {"proto": "tcp", "ports": [5432, 8008, 2379, 2380], "from": "{{ pg_cluster_ips }}"}, {"proto": "tcp", "ports": [8008, 2381], "from": "{{ pg_monitor_from | default([]) }}"}]
   pre_tasks:
     - name: Chuẩn nền hardening (khi --harden)
       ansible.builtin.import_role:
         name: baseline
       when: app_harden | bool
-  roles:
-    - svc_postgres
-  post_tasks:
+    # Trước ứng dụng: máy đã có tường lửa thì các máy của một cụm mới phải thấy được nhau ngay.
     - name: Firewall riêng của ứng dụng (khi có app_allow_from)
       ansible.builtin.include_role:
         name: app_firewall
+  roles:
+    - svc_postgres

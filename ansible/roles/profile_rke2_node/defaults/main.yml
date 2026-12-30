@@ -19,9 +19,13 @@ rke2_servers: "{{ groups['role_k8s_cp'] | default([inventory_hostname]) }}"   # 
 rke2_server_ips: "{{ rke2_servers | map('extract', hostvars, 'ground_ip') | list if groups['role_k8s_cp'] is defined else [app_listen_ip] }}"
 rke2_first_server: "{{ rke2_servers[0] }}"
 rke2_vip: ""                     # địa chỉ ảo của API (6443, 9345), ở một server còn chạy. Rỗng: node mới và kubectl trỏ vào server đầu
-rke2_vip_prefix: 24
+rke2_vip_prefix: 32
 rke2_api_endpoint: "{{ 'https://' ~ (rke2_vip | default(rke2_server_ips[0], true)) ~ ':9345' if rke2_vip | length > 0 or groups['role_k8s_cp'] is defined or rke2_server_ips | length > 1 else '' }}"
 rke2_expose_metrics: false       # mở số đo của etcd, scheduler, controller manager cho `watch`. Tường lửa phải chỉ cho các node vào 2381, 10257, 10259
+
+# Giây. Node im lâu hơn thì Kubernetes thôi gửi người dùng tới đó. Mặc định của Kubernetes là khoảng 40: suốt lúc ấy một phần yêu cầu đi vào chỗ chết,
+# kể cả câu hỏi DNS. Không dưới 15. 0: để mặc định của Kubernetes.
+rke2_node_gone_after: 20
 
 # --- Chép etcd ra S3 (docs/ha-rke2.md). Rỗng: chỉ có bản trên đĩa của từng server.
 rke2_etcd_s3_bucket: ""

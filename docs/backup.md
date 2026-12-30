@@ -32,6 +32,7 @@ pg_backup_try: "Sun 04:00"           # thử phục hồi; cần đĩa trống b
 
 **Dev và staging:** để `pg_backup_bucket` rỗng, đó là mặc định. Không sao lưu, không số đo, nên cũng không có cảnh báo. Đang bật mà bỏ đi rồi chạy lại thì các việc theo giờ dừng và số đo cũ bị xoá; các bản trong S3 còn nguyên.
 
+- **Lệnh cài dừng với lỗi khi không đọc được bucket**, sau khi PostgreSQL đã chạy. Bucket phải có sẵn: role không tạo.
 - **S3 phải ở nơi khác**, không trên ba máy này. Tốt nhất bucket có khoá chống xoá (object lock) hoặc giữ phiên bản, vì khoá S3 nằm trên máy.
 - **Bản sao lưu được mã hoá.** Khoá ở `~/.ground/secrets/<máy hoặc cụm>/postgres_backup` trên máy chạy lệnh. Mất khoá là mất mọi bản: giữ một bản ở nơi khác.
 - `pg_backup_keep_full` (2) là số bản đủ giữ lại, tức quay về được khoảng hai tuần.

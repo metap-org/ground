@@ -23,7 +23,7 @@ rabbit_monitor_from: []       # CIDR được đọc số đo (15692). Có thì 
 rabbit_cluster_ips: []        # địa chỉ của cả ba máy, giống nhau ở mọi máy
 rabbit_cluster_name: mq-main  # tên cụm; cũng là thư mục mật khẩu ở máy điều khiển
 rabbit_vip: ""                # địa chỉ ảo ở một máy còn chạy. Rỗng: ứng dụng khai cả ba địa chỉ
-rabbit_vip_prefix: 24
+rabbit_vip_prefix: 32
 # Khoá chung để các máy nhận nhau. Ai có khoá này và tới được cổng 25672 thì chạy được lệnh trên máy.
 rabbit_cookie: "{{ lookup('ansible.builtin.password', app_secret_dir ~ '/' ~ rabbit_secret_name ~ '/rabbitmq_cookie length=40 chars=ascii_uppercase,digits') }}"
 rabbit_clustered: "{{ rabbit_cluster_ips | length > 1 }}"

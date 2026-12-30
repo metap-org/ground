@@ -74,9 +74,18 @@ Số đã đo, trên container ở một máy tính. Mạng và đĩa thật s�
 | Máy chính Valkey | Đứng 10 giây, có thể mất những gì vừa ghi | Có |
 | Máy giữ ClickHouse | Không ghi được 4 giây | Có |
 | Một node Kubernetes | Cách gọn, máy chính PostgreSQL ở node đó: 81 giây không đặt hàng được. Kubernetes cần 50 giây trong đó để nhận ra node đã chết | Có |
+| Cách tách: máy giữ **cả** PostgreSQL chính và Valkey chính | 20 giây không đặt hàng được, cửa hàng vẫn mở | Có |
+| Cách tách: một node Kubernetes | Không gì đáng kể: đơn cách nhau 2 giây như thường | Có |
+| Cách tách: máy chính PostgreSQL **và** một node cùng lúc | 23 đến 26 giây không đặt hàng được | Có |
 | Server giữ địa chỉ của API Kubernetes | Người dùng: không gì. `kubectl` đứng 11 giây | Có |
 | Hai trong ba máy của một cụm | Cụm đó ngừng nhận ghi | Khi một máy quay lại |
 | Cả nơi đặt máy | Dừng hết | Không: dựng máy mới, [phục hồi](backup.md) từ S3 |
+
+Ba dòng "cách tách" đo ngày 30/12/2026 với podzone: ba node k3s, ba máy dữ liệu do `ground` dựng, giám sát và sao lưu ghi vào một S3 ngoài. Khách đặt hàng và trả tiền suốt lúc máy bị tắt. **Không đơn đã trả tiền nào bị mất.** Lần đầu, ca chết cùng lúc là 34 đến 48 giây và cửa hàng cũng khựng tới 11 giây; đã sửa:
+
+- **Kubernetes nhận ra node chết sau 20 giây thay vì 40** (`rke2_node_gone_after`). Trong lúc chưa biết, nó vẫn gửi người dùng, và cả câu hỏi DNS, vào chỗ chết.
+- **Các bản của một chương trình phải nằm trên các node khác nhau.** Việc này là của sản phẩm: `topologySpreadConstraints` theo cả node lẫn zone bị bỏ qua hoàn toàn khi node không có nhãn zone, như máy tự dựng. podzone đã đổi sang `podAntiAffinity`.
+- **Node quay lại thì pod không tự chia lại.** `kubectl rollout restart` các chương trình có nhiều bản.
 
 Mất cả nơi đặt máy thì cần đúng ba thứ ở nơi khác: S3 có bản sao lưu, `~/.ground/secrets` (có khoá mã hoá), và git. **Thử phục hồi một lần trước khi có khách thật.**
 
@@ -91,5 +100,5 @@ Mất cả nơi đặt máy thì cần đúng ba thứ ở nơi khác: S3 có b�
 
 ## Còn thiếu
 
-- Mô hình HA **chưa chạy trọn trên máy thật** lần nào. Từng cụm đã thử riêng, và cách gọn đã thử với k3s ba node.
+- Mô hình HA **chưa chạy trọn trên máy thật** lần nào. Cả hai cách đã chạy trọn với podzone, nhưng trong container trên một máy tính, với k3s thay cho RKE2. Phần `rke2_node_gone_after` cũng mới thử ở k3s.
 - Chưa có mô hình hai trung tâm dữ liệu.

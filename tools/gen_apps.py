@@ -34,8 +34,7 @@ PRE = """  pre_tasks:
       ansible.builtin.import_role:
         name: baseline
       when: app_harden | bool
-"""
-POST = """  post_tasks:
+    # Trước ứng dụng: máy đã có tường lửa thì các máy của một cụm mới phải thấy được nhau ngay.
     - name: Firewall riêng của ứng dụng (khi có app_allow_from)
       ansible.builtin.include_role:
         name: app_firewall
@@ -50,14 +49,14 @@ def main():
     check, wrong = "--check" in sys.argv[1:], []
     OUT.mkdir(parents=True, exist_ok=True)
     for name, (role, ports, extra, doc) in SIMPLE.items():
-        v = dict(extra)
+        v = {**extra, "app_fw_name": name}
         v["app_fw_ports"] = [{"proto": p[0], "ports": p[1], **({"from": p[2]} if len(p) > 2 else {})} for p in ports]
         # kubelet ở profile CIS từ chối chạy nếu sysctl chưa đúng, nên node RKE2 cần os_tuning trước.
         roles = "".join(f"    - {x}\n" for x in (["os_tuning", role] if name == "rke2-node" else [role]))
         vars_yaml = "\n".join(f"    {k}: {y(x)}" for k, x in v.items())
         text = (
             f"---\n# {doc}\n# Chạy: bin/ground {name} --host <ip|local> [-e biến=giá-trị ...] [--harden]\n"
-            f"- name: Cài {name}\n  hosts: all\n  become: true\n  vars:\n{vars_yaml}\n{PRE}  roles:\n{roles}{POST}")
+            f"- name: Cài {name}\n  hosts: all\n  become: true\n  vars:\n{vars_yaml}\n{PRE}  roles:\n{roles}")
         f = OUT / f"{name}.yml"
         if not check:
             f.write_text(text, encoding="utf-8")

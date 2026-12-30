@@ -1,0 +1,8 @@
+# {{ ansible_managed }}
+{% if app_fw_interfaces | length > 0 %}
+iifname { "{{ app_fw_interfaces | join('", "') }}" } accept comment "interfaces"
+{% endif %}
+ip saddr { {{ app_ssh_from | join(', ') }} } tcp dport 22 accept comment "ssh"
+{% for r in app_fw_ports if r.from | default(app_allow_from) | length > 0 %}
+ip saddr { {{ r.from | default(app_allow_from) | join(', ') }} } {{ 'ip protocol vrrp' if r.proto | default('tcp') == 'vrrp' else r.proto | default('tcp') ~ ' dport { ' ~ r.ports | join(', ') ~ ' }' }} accept comment "{{ app_fw_name }}"
+{% endfor %}

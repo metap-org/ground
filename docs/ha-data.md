@@ -20,7 +20,7 @@ bin/ground clickhouse --host 10.0.1.41,10.0.1.42,10.0.1.43 --user me -e clickhou
 
 - **Ba máy ở ba máy chủ vật lý khác nhau**, cùng một mạng có độ trễ thấp.
 - **Địa chỉ ảo** cùng dải với ba máy, chưa ai dùng, và số cuối không trùng cụm keepalived khác trong mạng đó. Mạng của cloud thường không cho địa chỉ tự nhảy: để rỗng, và ứng dụng khai cả ba địa chỉ (Valkey thì hỏi Sentinel ở cổng 26379).
-- **Hai ứng dụng chung một máy** thì khai trong một sản phẩm như [`example`](../example/profiles/large.yaml), dùng `hostfw`. Chạy `bin/ground` hai lần lên cùng máy thì lần sau thay luật tường lửa của lần trước.
+- **Hai ứng dụng chung một máy** thì khai trong một sản phẩm như [`example`](../example/profiles/large.yaml), dùng `hostfw`. Chạy `bin/ground` hai lần lên cùng máy cũng được: mỗi ứng dụng có một tệp luật ở `/etc/nftables.d`. Gỡ ứng dụng thì xoá tệp của nó rồi `systemctl reload nftables`.
 - **Giữa ba máy không có TLS.** Mật khẩu có, nhưng dữ liệu đi trong mạng ở dạng đọc được. Để cụm trong một vùng mạng riêng.
 - **Đang chạy một máy:** RabbitMQ và ClickHouse một máy không tự thành cụm được. Dựng cụm mới, chuyển dữ liệu, đổi địa chỉ của ứng dụng.
 

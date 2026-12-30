@@ -9,6 +9,7 @@
     app_secret_dir: "{{ outdir }}/secrets"
     app_listen_ip: 10.0.0.1
     app_fw_interfaces: []
+    app_fw_name: postgres
   tasks:
     - name: Dựng template
       ansible.builtin.template:
@@ -26,4 +27,4 @@
         - svc_postgres/templates/ground-pg-rejoin
         - svc_postgres/templates/ground-pg-backup-check
         - svc_postgres/templates/ground-pg-backup-try
-        - app_firewall/templates/app.nft
+        - app_firewall/templates/rules.nft

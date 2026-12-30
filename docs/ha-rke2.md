@@ -34,6 +34,7 @@ Trong một sản phẩm thì khai `vips` với vai trò `k8s-cp`, như [`exampl
 - **Token** tự sinh, ở `~/.ground/secrets/k8s-main/rke2_token` trên máy chạy lệnh. **Giữ một bản ở nơi khác:** không có nó thì không đọc được bản sao etcd nào.
 - **`kubectl` từ máy khác:** lấy `/etc/rancher/rke2/rke2.yaml` ở một server, đổi `127.0.0.1` thành địa chỉ ảo. Tệp này là quyền quản trị cả cụm.
 - **Người dùng không đi vào đây.** Địa chỉ của trang web là việc của load balancer hoặc MetalLB, xem tài liệu của sản phẩm.
+- **Một node im 20 giây thì Kubernetes thôi gửi người dùng tới đó** (`rke2_node_gone_after`), mặc định của Kubernetes là khoảng 40. Chỉ đặt cao hơn khi mạng giữa các máy hay chập chờn.
 - Mạng của cloud thường không cho địa chỉ tự nhảy. Để `rke2_vip` rỗng, và đặt load balancer của họ trước ba server ở cổng 6443 và 9345, rồi khai nó ở `rke2_api_endpoint`.
 - Cụm đang chạy mà thêm `rke2_vip`: khai rồi chạy lại, role khởi động lại từng server một.
 

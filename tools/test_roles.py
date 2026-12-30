@@ -51,7 +51,8 @@ class RoleTests(unittest.TestCase):
 
     def postgres(self, d, **ev):
         play("render_postgres", outdir=d, app_allow_from=["10.1.0.0/24"], app_ssh_from=["10.9.0.1/32"], pg_allowed_cidrs=["10.1.0.0/24"],
-             pg_backup_bucket="b", pg_backup_endpoint="s3.lan:8443", pg_backup_key="k", pg_backup_secret="s", pg_settings={"work_mem": "16MB"}, **ev)
+             pg_backup_bucket="b", pg_backup_endpoint="s3.lan:8443", pg_backup_key="k", pg_backup_secret="s", pg_settings={"work_mem": "16MB"},
+             pg_logins=[{"name": "shop_app", "databases": "all"}, {"name": "shop_report"}], **ev)
         for f in ("ground-pg-backup", "ground-pg-restore", "ground-pg-rejoin", "ground-pg-backup-try"):
             self.assertEqual(subprocess.run(["bash", "-n", f"{d}/{f}"]).returncode, 0, f)
         compile(Path(d, "ground-pg-backup-check").read_text(), "check", "exec")
@@ -71,11 +72,13 @@ class RoleTests(unittest.TestCase):
                 # Thiếu dòng này thì máy chính cũ quay lại mà không chép theo được.
                 self.assertIn("host replication ground_replication 127.0.0.1/32 scram-sha-256", hba)
                 self.assertFalse([h for h in hba if h.startswith("host ") and not h.split()[3] in ("127.0.0.1/32", "::1/128")])
+                self.assertIn("hostssl all shop_app 10.1.0.0/24 scram-sha-256", hba)
+                self.assertIn("hostssl app shop_report 10.1.0.0/24 scram-sha-256", hba)
                 self.assertEqual(dcs["synchronous_mode"], "quorum")
                 self.assertEqual(dcs["postgresql"]["parameters"]["work_mem"], "16MB")
                 self.assertEqual(dcs["postgresql"]["parameters"]["archive_mode"], "on")
                 self.assertEqual(yaml.safe_load(read("vip-manager.yml"))["trigger-key"], "/service/pg-main/leader")
-                nft = read("app.nft")
+                nft = read("rules.nft")
                 self.assertIn("ip saddr { 10.0.0.1, 10.0.0.2, 10.0.0.3 } tcp dport { 2379 }", nft)
                 self.assertNotIn("2381", nft)
                 self.assertIn("repo1-path=/pg-main\n", read("pgbackrest.conf"))
@@ -105,7 +108,7 @@ class RoleTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             read = self.others(d, ips, me="10.0.0.2", rabbit_vip="10.0.0.20", valkey_vip="10.0.0.21", clickhouse_vip="10.0.0.22", app_fw_ports=fw,
                                clickhouse_backup_bucket="b", clickhouse_backup_endpoint="s3.lan", clickhouse_backup_key="k", clickhouse_backup_secret="s", clickhouse_backup_try="Sun 05:00")
-            self.assertIn("ip saddr { 10.0.0.1, 10.0.0.2, 10.0.0.3 } ip protocol vrrp accept", read("app.nft"))
+            self.assertIn("ip saddr { 10.0.0.1, 10.0.0.2, 10.0.0.3 } ip protocol vrrp accept", read("rules.nft"))
             # Không nghe trên địa chỉ ảo thì chuyển máy xong ứng dụng vẫn không nối được.
             self.assertIn("listeners.tcp.2 = 10.0.0.20:5672\n", read("rabbitmq.conf"))
             self.assertIn("bind 127.0.0.1 10.0.0.2 10.0.0.21\n", read("valkey.conf"))
@@ -138,12 +141,15 @@ class RoleTests(unittest.TestCase):
             self.assertEqual((c["server"], Path(d, "endpoint").read_text()), ("https://10.0.0.10:9345",) * 2)
             self.assertEqual((c["etcd-s3"], c["etcd-s3-folder"]), (True, "etcd/k8s-main"))
             self.assertIn("bind-address=0.0.0.0", c["kube-controller-manager-arg"])
+            self.assertIn("node-monitor-grace-period=20s", c["kube-controller-manager-arg"])
+            self.assertIn("node-status-update-frequency=4s", c["kubelet-arg"])
 
     def test_rke2_of_one_server(self):
         with tempfile.TemporaryDirectory() as d:
-            play("render_rke2", outdir=d, app_listen_ip="10.0.0.1", rke2_role="server", rke2_join="")
+            play("render_rke2", outdir=d, app_listen_ip="10.0.0.1", rke2_role="server", rke2_join="", rke2_node_gone_after=0)
             c = yaml.safe_load(Path(d, "config.yaml").read_text())
             self.assertEqual(c["tls-san"], ["10.0.0.1"])
+            self.assertFalse([a for a in c["kubelet-arg"] + c["kube-controller-manager-arg"] if a.startswith("node-")])
             self.assertFalse({k for k in c if k.startswith("etcd-s3") or k in ("server", "etcd-expose-metrics", "kube-scheduler-arg")})
 
     def test_push_prepare_picks_only_newer_unheld_packages(self):

@@ -110,6 +110,28 @@
   no_log: true
   when: pg_primary.stdout == 't'
 
+- name: Tài khoản khác
+  community.postgresql.postgresql_user:
+    name: "{{ item.name }}"
+    password: "{{ item.password | default(lookup('ansible.builtin.password', app_secret_dir ~ '/' ~ pg_secret_name ~ '/postgres_login_' ~ item.name ~ ' length=32 chars=ascii_letters,digits')) }}"
+    role_attr_flags: "{{ item.flags | default(omit) }}"
+  become: true
+  become_user: postgres
+  no_log: true
+  loop: "{{ pg_logins }}"
+  loop_control: { label: "{{ item.name }}" }
+  when: pg_primary.stdout == 't'
+
+- name: Tài khoản nằm trong tài khoản khác
+  community.postgresql.postgresql_membership:
+    source_role: "{{ item.name }}"
+    target_roles: "{{ item.member_of }}"
+  become: true
+  become_user: postgres
+  loop: "{{ pg_logins | selectattr('member_of', 'defined') }}"
+  loop_control: { label: "{{ item.name }}" }
+  when: pg_primary.stdout == 't'
+
 - name: Cơ sở dữ liệu
   community.postgresql.postgresql_db:
     name: "{{ pg_db }}"
